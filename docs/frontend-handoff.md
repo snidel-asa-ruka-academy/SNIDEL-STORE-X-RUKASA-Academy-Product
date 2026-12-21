@@ -1,7 +1,7 @@
 # Tài liệu Bàn giao Backend → Frontend — SNIDEL × ASA & RUKA Store
 
-> **Trạng thái Backend:** Đã hoàn thiện toàn bộ **Slices 1 → 6** (đủ 8/8 module, **46/46 API operations / 37 paths**, 14/14 bảng MySQL 8.4.9, **71/71 Maven tests PASS**, **13/13 live E2E Postman Studio checks PASS**).
-> **Ngày cập nhật:** `2026-12-13`
+> **Trạng thái Backend:** Đã hoàn thiện **Slices 1 → 6** + **Staff Auth nội bộ (`V3`) + Hardening Cụm 1** (đủ 8/8 module, **49 API operations / 39 paths** trên `openapi.yaml`, 14/14 bảng MySQL 8.4.9 + `users.password_hash`, **88+ Maven tests PASS**, **13/13 live E2E Postman Studio checks PASS**).
+> **Ngày cập nhật:** `2026-12-21`
 
 ---
 
@@ -76,7 +76,8 @@ $env:DB_PASSWORD = 'sapassword'
 | `403` | `FORBIDDEN` | Không đủ quyền (`CUSTOMER` vào `/admin`, `STAFF` vào `/admin/users`) → hiện trang 403 / quay về trang chủ. |
 | `404` | `PRODUCT_NOT_FOUND`, `CART_ITEM_NOT_FOUND`, `ORDER_NOT_FOUND`, `ADDRESS_NOT_FOUND`, `NOTIFICATION_NOT_FOUND` | Hiện màn hình "Không tìm thấy" hoặc làm mới danh sách. |
 | `409` | `OUT_OF_STOCK`, `VARIANT_UNAVAILABLE`, `IDEMPOTENCY_CONFLICT`, `INVALID_ORDER_TRANSITION`, `SHIPMENT_NOT_RETURNED`, `PAYMENT_SESSION_EXPIRED`, `REFUND_EXCEEDS_PAID` | Hiện cảnh báo `detail` + refetch lại giỏ hàng / chi tiết sản phẩm / đơn hàng. |
-| `423` | `ACCOUNT_LOCKED` | Tài khoản bị khóa mềm → đăng xuất Firebase và hiện thông báo liên hệ hỗ trợ. |
+| `423` | `ACCOUNT_LOCKED` | Tài khoản bị khóa mềm → đăng xuất và hiện thông báo liên hệ hỗ trợ. Áp dụng cho mọi request đã xác thực (cả Firebase lẫn JWT nội bộ `STAFF`/`ADMIN`). |
+| `429` | `RATE_LIMITED` | Quá nhiều lần đăng nhập thất bại (10 lần / 15 phút theo IP + email) → hiển thị thông báo chờ và đọc header `Retry-After` (giây). |
 
 ---
 
@@ -106,9 +107,23 @@ Backend **không cấp JWT riêng**, mà xác thực trực tiếp **Firebase ID
 4. Firebase ID Token có hạn **1 giờ** — trong HTTP interceptor, luôn dùng `await auth.currentUser?.getIdToken()` (SDK tự refresh khi sắp hết hạn).
 5. **Quên mật khẩu & Đăng xuất (`UC010`, `UC024`):** Xử lý trực tiếp bằng Firebase Client SDK (`sendPasswordResetEmail`, `signOut`).
 
+### Xác thực nội bộ cho `STAFF` / `ADMIN` (Admin Portal `snidel-admin-web`)
+
+Ngoài Firebase, Backend cấp **JWT nội bộ (HS256)** cho tài khoản `STAFF`/`ADMIN` lưu mật khẩu BCrypt ở `users.password_hash` (migration `V3__staff_local_auth.sql`).
+
+| Method | Endpoint | Auth | Request | Response |
+|---|---|---|---|---|
+| `POST` | `/api/v1/staff/auth/login` | Public | `{ email, password }` | `200 StaffLoginResponse` (`accessToken`, `expiresAt`, `user`) · `400 VALIDATION_ERROR` · `401 INVALID_CREDENTIALS` · `403 STAFF_ONLY` · `423 ACCOUNT_LOCKED` · `429 RATE_LIMITED` + header `Retry-After` |
+| `POST` | `/api/v1/staff/auth/change-password` | `STAFF` / `ADMIN` (Bearer JWT nội bộ) | `{ currentPassword, newPassword }` (`newPassword` 8–128 ký tự) | `204 No Content` · `400 INVALID_CURRENT_PASSWORD` (`field: currentPassword`) / `PASSWORD_UNCHANGED` (`field: newPassword`) / `VALIDATION_ERROR` · `401` · `403` · `423 ACCOUNT_LOCKED` |
+
+- Gửi `Authorization: Bearer <accessToken>` cho các endpoint `/api/v1/admin/**`; `STAFF` không gọi được `/api/v1/admin/users/**` (`403`).
+- Sai `currentPassword` trả `400` (không phải `401`) để FE không hiểu nhầm hết hạn phiên.
+- Rate limit login: tối đa **10 lần thất bại trong 15 phút** theo khóa `(clientIp, normalizedEmail)`; vượt ngưỡng → `429 RATE_LIMITED` + `Retry-After` (giây). Đăng nhập thành công xóa bộ đếm.
+- Sau khi đổi mật khẩu thành công (`204`), FE có thể giữ phiên hiện tại hoặc yêu cầu đăng nhập lại bằng mật khẩu mới.
+
 ---
 
-## 4. Danh sách đầy đủ 46 API Endpoints
+## 4. Danh sách đầy đủ các API Endpoints (39 paths)
 
 ### A. Public — Health & Catalog (Không cần Token)
 | Method | Endpoint | Status | Ghi chú cho FE |
@@ -138,7 +153,13 @@ Backend **không cấp JWT riêng**, mà xác thực trực tiếp **Firebase ID
 | `DELETE` | `/api/v1/cart/items/{itemId}` | `200` | **Trả `200` kèm `Cart` mới** (không phải `204`) |
 | `DELETE` | `/api/v1/cart` | `204` | Làm trống toàn bộ giỏ hàng |
 
-### D. Đặt hàng, Thanh toán & Thông báo
+### D. Staff Auth nội bộ (`STAFF` / `ADMIN`)
+| Method | Endpoint | Auth | Status | Ghi chú cho FE |
+|---|---|---|---|---|
+| `POST` | `/api/v1/staff/auth/login` | Public | `200` | Đăng nhập `STAFF`/`ADMIN` bằng `{ email, password }` → JWT nội bộ HS256; `401 INVALID_CREDENTIALS`, `403 STAFF_ONLY`, `423 ACCOUNT_LOCKED`, `429 RATE_LIMITED` + `Retry-After` |
+| `POST` | `/api/v1/staff/auth/change-password` | JWT nội bộ (`STAFF`/`ADMIN`) | `204` | `{ currentPassword, newPassword }`; `400 INVALID_CURRENT_PASSWORD` / `PASSWORD_UNCHANGED` / `VALIDATION_ERROR`, `401`, `403`, `423 ACCOUNT_LOCKED` |
+
+### E. Đặt hàng, Thanh toán & Thông báo
 | Method | Endpoint | Auth | Status | Ghi chú cho FE |
 |---|---|---|---|---|
 | `POST` | `/api/v1/orders` | JWT | `201` | Header `Idempotency-Key: <uuid>`; body chọn `addressId` **hoặc** điền tay (`recipientName`, `recipientPhone`, `shippingAddress`) + `paymentMethod` (`COD`\|`SEPAY`) + `note?`. Tự xóa giỏ hàng sau khi đặt |
@@ -154,7 +175,7 @@ Backend **không cấp JWT riêng**, mà xác thực trực tiếp **Firebase ID
 | `PATCH` | `/api/v1/notifications/{notificationId}/read` | JWT | `204` | Đánh dấu 1 thông báo đã đọc |
 | `PATCH` | `/api/v1/notifications/read-all` | JWT | `204` | Đánh dấu tất cả thông báo đã đọc |
 
-### E. Quản trị Admin (`STAFF` / `ADMIN`)
+### F. Quản trị Admin (`STAFF` / `ADMIN`)
 - Tất cả `/api/v1/admin/**` yêu cầu `STAFF` hoặc `ADMIN`, riêng **`/api/v1/admin/users/**` bắt buộc `ADMIN`**.
 
 | Method | Endpoint | Role | Status | Ghi chú |
@@ -175,6 +196,7 @@ Backend **không cấp JWT riêng**, mà xác thực trực tiếp **Firebase ID
 | `PATCH` | `/api/v1/admin/shipments/{shipmentId}` | STAFF/ADMIN | `200` | Cập nhật trạng thái vận đơn + `codCollectedAt` (tự chuyển COD → `PAID`) / `codRemittedAt` |
 | `POST` | `/api/v1/admin/orders/{orderCode}/refund` | STAFF/ADMIN | `201` | `{ amount, reason, providerTransactionId? }` (ghi nhận hoàn tiền thủ công, chặn vượt `PAID`) |
 | `GET` | `/api/v1/admin/users` | **ADMIN** | `200` | Query `role?`, `status?`, `page`, `size` |
+| `POST` | `/api/v1/admin/users` | **ADMIN** | `201` | Tạo tài khoản nhân sự `STAFF`/`ADMIN`: `{ email, fullName, password, role }` → `UserProfile`; trùng email → `409` |
 | `PATCH` | `/api/v1/admin/users/{userId}` | **ADMIN** | `200` | `{ role?, status? }` (BE chặn tự khóa hoặc tự hạ quyền chính mình) |
 | `GET` | `/api/v1/admin/stats/overview` | STAFF/ADMIN | `200` | Query `from?`, `to?` (ISO-8601 UTC) → `totalRevenue`, `totalOrders`, `pendingOrders`, `completedOrders`, `topProducts` |
 
@@ -210,9 +232,6 @@ Khi chạy BE với profile `dev`, DB đã có sẵn dữ liệu thật để FE
   - `holiday-cable-knit-cardigan` (`1201`, `RUKA_EDIT`, `2.350.000₫` — 2 biến thể Lavender/Ivory)
   - `satin-bias-pleated-skirt` (`1201`, `DUO_EDIT`, `2.150.000₫` — 2 biến thể Sky S `stock=11`, **Sky M `stock=0` dùng để test UI "Hết hàng"**)
 - **Tạo tài khoản `ADMIN` / `STAFF` để test trang quản trị:**
-  1. Đăng ký tài khoản trên FE hoặc Postman → gọi `POST /api/v1/auth/sync`.
-  2. Chạy 1 câu SQL trên MySQL `snidel_store` để nâng quyền:
-     ```sql
-     UPDATE users SET role = 'ADMIN' WHERE email = 'your_email@example.com';
-     ```
-  3. Gọi lại `POST /api/v1/auth/sync` hoặc `GET /api/v1/me` là nhận ngay quyền `ADMIN` (không cần đổi Firebase token).
+  1. **Cách khuyến nghị (Cụm 1):** `ADMIN` đăng nhập cổng quản trị (`POST /api/v1/staff/auth/login`) rồi gọi `POST /api/v1/admin/users` với `{ email, fullName, password, role }` để tạo tài khoản nhân sự mới.
+  2. **Tài khoản seed sẵn từ `V3__staff_local_auth.sql` (dev):** `admin@snidel.vn` (`ADMIN`) và `staff@snidel.vn` (`STAFF`) — đăng nhập qua `POST /api/v1/staff/auth/login`. **Đổi mật khẩu mặc định trước khi dùng ngoài dev** qua `POST /api/v1/staff/auth/change-password`.
+  3. **Cách cũ qua Firebase (vẫn dùng cho `CUSTOMER`):** đăng ký trên FE → `POST /api/v1/auth/sync` → nâng `role` trong MySQL → gọi lại `/auth/sync` hoặc `/me`.
