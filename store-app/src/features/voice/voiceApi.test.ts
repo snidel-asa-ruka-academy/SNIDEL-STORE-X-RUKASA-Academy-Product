@@ -1,4 +1,5 @@
-import { decodeVoiceHeader, getVoiceStatus, sendVoiceAudio, sendVoiceText, trimVoiceHistory } from "./voiceApi";
+import { decodeVoiceHeader, getVoiceStatus, sendVoiceAudio, sendVoiceAudioFile, sendVoiceText, trimVoiceHistory } from "./voiceApi";
+import { Platform } from "react-native";
 
 describe("voiceApi helpers", () => {
   afterEach(() => jest.restoreAllMocks());
@@ -43,5 +44,40 @@ describe("voiceApi helpers", () => {
     }));
     await expect(sendVoiceText({ text: "Xin chào", history: [] })).rejects.toMatchObject({ code: "RATE_LIMITED", retryAfterSeconds: 12, status: 429 });
     await expect(sendVoiceText({ text: "Xin chào", history: [] })).rejects.toMatchObject({ code: "VOICE_NOT_CONFIGURED", status: 503 });
+  });
+
+  it("uploads native recording file parts and decodes UTF-8 response headers", async () => {
+    const append = jest.spyOn(FormData.prototype, "append");
+    const fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Uint8Array([1, 2]), {
+      status: 200, headers: { "X-User-Text": "T%C3%B4i", "X-Reply-Text": "Ch%C3%A0o" },
+    }));
+    await expect(sendVoiceAudioFile({ uri: "file:///voice.m4a", history: [], editionCode: "1023" })).resolves.toMatchObject({ userText: "Tôi", replyText: "Chào" });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("/api/v1/voice/stylist");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeInstanceOf(FormData);
+    expect(append.mock.calls.find(([name]) => name === "audio")?.[1]).toMatchObject({ uri: "file:///voice.m4a", name: "voice.m4a", type: "audio/mp4" });
+  });
+
+  it("reads native response bytes without blob conversion", async () => {
+    const originalPlatform = Platform.OS;
+    Object.defineProperty(Platform, "OS", { configurable: true, value: "ios" });
+    try {
+      const arrayBuffer = jest.fn().mockResolvedValue(new Uint8Array([3, 4, 5]).buffer);
+      const blob = jest.fn();
+      jest.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer, blob } as unknown as Response);
+      const result = await sendVoiceText({ text: "test", history: [] });
+      expect(result.audioBytes).toEqual(new Uint8Array([3, 4, 5]));
+      expect(arrayBuffer).toHaveBeenCalled();
+      expect(blob).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, "OS", { configurable: true, value: originalPlatform });
+    }
+  });
+
+  it("maps native upload 429 and 503 responses to ApiError", async () => {
+    jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ status: 429, code: "RATE_LIMITED", retryAfterSeconds: 8 }), { status: 429, headers: { "content-type": "application/problem+json" } })).mockResolvedValueOnce(new Response(JSON.stringify({ status: 503, code: "VOICE_NOT_CONFIGURED" }), { status: 503, headers: { "content-type": "application/problem+json" } }));
+    await expect(sendVoiceAudioFile({ uri: "file:///v.m4a", history: [] })).rejects.toMatchObject({ code: "RATE_LIMITED", status: 429 });
+    await expect(sendVoiceAudioFile({ uri: "file:///v.m4a", history: [] })).rejects.toMatchObject({ code: "VOICE_NOT_CONFIGURED", status: 503 });
   });
 });

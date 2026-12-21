@@ -30,7 +30,14 @@
       "expo-router",
       "expo-font",
       "expo-secure-store",
-      "expo-image"
+      "expo-image",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Cho phép SNIDEL Store sử dụng micro để trò chuyện với Trợ lý giọng nói.",
+          "recordAudioAndroid": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

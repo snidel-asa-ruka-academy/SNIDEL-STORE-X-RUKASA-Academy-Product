@@ -76,11 +76,11 @@ export default function VoiceStylistScreen() {
           <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" disabled={!text.trim()} onPress={send} style={[styles.sendButton, !text.trim() && styles.disabled]}><Send size={19} color={colors.ivory} strokeWidth={1.8} /></Pressable>
         </View>
         <View style={styles.actionRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={voice.state === "recording" ? "Dừng ghi âm" : "Bắt đầu nói với stylist"} onPress={() => voice.state === "recording" ? voice.stopAll() : void voice.startRecording()} style={[styles.micButton, voice.state === "recording" && styles.micActive]}><Mic size={24} color={colors.ivory} strokeWidth={1.8} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={voice.state === "recording" ? "Gửi bản ghi âm" : "Bắt đầu nói với stylist"} onPress={() => voice.state === "recording" ? void voice.stopAndSendRecording() : void voice.startRecording()} style={[styles.micButton, voice.state === "recording" && styles.micActive]}><Mic size={24} color={colors.ivory} strokeWidth={1.8} /></Pressable>
           {(busy || voice.state === "recording") && <Pressable accessibilityRole="button" accessibilityLabel="Dừng" onPress={voice.stopAll} style={styles.stopButton}><Square size={16} color={colors.charcoal} fill={colors.charcoal} /><Text style={styles.stopText}>Dừng</Text></Pressable>}
           {Platform.OS === "web" && <Pressable accessibilityRole="button" onPress={voice.startSpeechFallback} style={styles.speechButton}><Text style={styles.speechText}>Nhận diện bằng trình duyệt</Text></Pressable>}
         </View>
-        {Platform.OS !== "web" && <Text style={styles.nativeNote}>Thu âm micro trên iOS và Android sẽ được bổ sung ở bản native build Slice 6.</Text>}
+        {Platform.OS !== "web" && voice.state === "idle" && <Text style={styles.nativeNote}>Chạm micro để nói, chạm lại để gửi.</Text>}
       </View>
     </KeyboardAvoidingView>
     </SafeAreaView>

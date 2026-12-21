@@ -28,6 +28,7 @@ export type VoiceStylistState = "idle" | "recording" | "processing" | "speaking"
 
 export interface VoiceTurnResult {
   audioBlob: Blob;
+  audioBytes?: Uint8Array;
   userText: string;
   replyText: string;
   sttProvider?: string;

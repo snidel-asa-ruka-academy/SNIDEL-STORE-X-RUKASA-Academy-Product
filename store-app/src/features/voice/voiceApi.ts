@@ -1,4 +1,5 @@
 import { ApiError, type ProblemDetail } from "@/types/problemDetail";
+import { Platform } from "react-native";
 import type { VoiceHistoryMessage, VoiceStatusResponse, VoiceTurnResult } from "./types";
 
 const baseUrl = (
@@ -70,11 +71,18 @@ async function throwVoiceError(response: Response): Promise<never> {
 
 async function readVoiceTurn(response: Response): Promise<VoiceTurnResult> {
   if (!response.ok) return throwVoiceError(response);
+  const userText = decodeVoiceHeader(response.headers.get("X-User-Text"));
+  const replyText = decodeVoiceHeader(response.headers.get("X-Reply-Text"));
+  const sttProvider = decodeVoiceHeader(response.headers.get("X-Voice-STT-Provider")) || undefined;
+  if (Platform.OS !== "web") {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return { audioBlob: new Blob([]), audioBytes: bytes, userText, replyText, sttProvider };
+  }
   return {
     audioBlob: await response.blob(),
-    userText: decodeVoiceHeader(response.headers.get("X-User-Text")),
-    replyText: decodeVoiceHeader(response.headers.get("X-Reply-Text")),
-    sttProvider: decodeVoiceHeader(response.headers.get("X-Voice-STT-Provider")) || undefined,
+    userText,
+    replyText,
+    sttProvider,
   };
 }
 
@@ -93,6 +101,24 @@ export async function sendVoiceAudio({
 }: VoiceRequestOptions & { audioBlob: Blob; fileName?: string }): Promise<VoiceTurnResult> {
   const form = new FormData();
   form.append("audio", audioBlob, fileName);
+  form.append("history", JSON.stringify(trimVoiceHistory(history)));
+  if (editionCode) form.append("editionCode", editionCode);
+  const response = await fetch(`${baseUrl}/api/v1/voice/stylist`, { method: "POST", body: form, signal });
+  return readVoiceTurn(response);
+}
+
+export interface VoiceNativeFilePart { uri: string; name: string; type: string; }
+
+export async function sendVoiceAudioFile({
+  uri,
+  fileName = "voice.m4a",
+  mimeType = "audio/mp4",
+  history,
+  editionCode,
+  signal,
+}: VoiceRequestOptions & { uri: string; fileName?: string; mimeType?: string }): Promise<VoiceTurnResult> {
+  const form = new FormData();
+  form.append("audio", { uri, name: fileName, type: mimeType } as VoiceNativeFilePart as unknown as Blob);
   form.append("history", JSON.stringify(trimVoiceHistory(history)));
   if (editionCode) form.append("editionCode", editionCode);
   const response = await fetch(`${baseUrl}/api/v1/voice/stylist`, { method: "POST", body: form, signal });

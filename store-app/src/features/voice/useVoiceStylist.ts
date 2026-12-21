@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
+import { AudioModule, createAudioPlayer, RecordingPresets, setAudioModeAsync, type AudioPlayer, type AudioRecorder } from "expo-audio";
+import { File, Paths } from "expo-file-system";
 import { ApiError } from "@/types/problemDetail";
 import type { VoiceHistoryMessage, VoiceMessage, VoiceStatusResponse, VoiceStylistState } from "./types";
-import { getVoiceStatus, sendVoiceAudio, sendVoiceText, trimVoiceHistory } from "./voiceApi";
+import { getVoiceStatus, sendVoiceAudio, sendVoiceAudioFile, sendVoiceText, trimVoiceHistory } from "./voiceApi";
 
 interface SpeechRecognitionResultLike { [index: number]: { transcript: string }; }
 interface SpeechRecognitionEventLike { results: ArrayLike<SpeechRecognitionResultLike>; }
@@ -30,6 +32,10 @@ export function useVoiceStylist(editionCode?: string) {
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const nativeRecorderRef = useRef<AudioRecorder | null>(null);
+  const nativePlayerRef = useRef<AudioPlayer | null>(null);
+  const nativePlayerSubscriptionRef = useRef<{ remove(): void } | null>(null);
+  const nativeAudioFileRef = useRef<File | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
@@ -72,6 +78,17 @@ export function useVoiceStylist(editionCode?: string) {
       URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = null;
     }
+    nativePlayerSubscriptionRef.current?.remove();
+    nativePlayerSubscriptionRef.current = null;
+    const nativePlayer = nativePlayerRef.current;
+    nativePlayerRef.current = null;
+    if (nativePlayer) { nativePlayer.pause(); nativePlayer.remove(); }
+    const nativeAudioFile = nativeAudioFileRef.current;
+    nativeAudioFileRef.current = null;
+    if (nativeAudioFile) { try { if (nativeAudioFile.exists) nativeAudioFile.delete(); } catch { /* Cache cleanup is best effort. */ } }
+    const nativeRecorder = nativeRecorderRef.current;
+    nativeRecorderRef.current = null;
+    if (nativeRecorder?.isRecording) void nativeRecorder.stop().catch(() => undefined);
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
       recorderRef.current.onstop = null;
       recorderRef.current.stop();
@@ -102,9 +119,28 @@ export function useVoiceStylist(editionCode?: string) {
       { id: `${Date.now()}-user`, role: "user", content: result.userText, sttProvider: result.sttProvider, createdAt: new Date().toISOString() },
       { id: `${Date.now()}-assistant`, role: "assistant", content: result.replyText, createdAt: new Date().toISOString() },
     ]);
-    if (Platform.OS !== "web" || result.audioBlob.size === 0) {
+    if (Platform.OS !== "web") {
+      if (!result.audioBytes?.length) { setState("idle"); return; }
+      try {
+        await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+        const file = new File(Paths.cache, `voice-reply-${Date.now()}.mp3`);
+        await file.write(result.audioBytes);
+        nativeAudioFileRef.current = file;
+        const player = createAudioPlayer({ uri: file.uri });
+        nativePlayerRef.current = player;
+        nativePlayerSubscriptionRef.current = player.addListener("playbackStatusUpdate", (playbackStatus) => {
+          if (playbackStatus.didJustFinish) stopAll();
+        });
+        setState("speaking");
+        player.play();
+      } catch {
+        stopAll();
+        setError("Không phát được phần trả lời âm thanh. Bạn vẫn có thể đọc nội dung bên trên.");
+      }
+      return;
+    }
+    if (result.audioBlob.size === 0) {
       setState("idle");
-      if (Platform.OS !== "web") setError("Nội dung trả lời đã sẵn sàng. Phát âm thanh sẽ được bổ sung trong bản native build Slice 6.");
       return;
     }
     try {
@@ -170,7 +206,22 @@ export function useVoiceStylist(editionCode?: string) {
 
   const startRecording = useCallback(async () => {
     if (Platform.OS !== "web") {
-      setError("Thu âm micro native sẽ được bổ sung ở bản native build Slice 6. Bạn vẫn có thể nhập tin nhắn.");
+      stopAll();
+      setError(null);
+      try {
+        const permission = await AudioModule.requestRecordingPermissionsAsync();
+        if (!permission.granted) { setState("error"); setError("Bạn cần cho phép truy cập micro để gửi câu hỏi bằng giọng nói."); return; }
+        await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+        const recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
+        nativeRecorderRef.current = recorder;
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+        setState("recording");
+      } catch {
+        nativeRecorderRef.current = null;
+        setState("error");
+        setError("Không truy cập được micro. Hãy kiểm tra quyền micro hoặc nhập nội dung bên dưới.");
+      }
       return;
     }
     stopAll();
@@ -254,5 +305,34 @@ export function useVoiceStylist(editionCode?: string) {
     }
   }, [editionCode, messages, playTurn, startSpeechFallback, stopAll]);
 
-  return { status, loadingStatus, statusError, state, messages, error, setError, loadStatus, startRecording, startSpeechFallback, submitText, stopAll };
+  const stopAndSendRecording = useCallback(async () => {
+    if (Platform.OS === "web") {
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== "inactive") recorder.stop();
+      return;
+    }
+    const recorder = nativeRecorderRef.current;
+    if (!recorder) return;
+    nativeRecorderRef.current = null;
+    setState("processing");
+    setError(null);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const history = trimVoiceHistory(messages).map(({ role, content }): VoiceHistoryMessage => ({ role, content }));
+    try {
+      await recorder.stop();
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      if (!recorder.uri) throw new Error("Không đọc được tệp ghi âm.");
+      await playTurn(await sendVoiceAudioFile({ uri: recorder.uri, history, editionCode, signal: controller.signal }));
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        setState("error");
+        setError(caught instanceof Error ? caught.message : "Không xử lý được bản ghi âm.");
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+    }
+  }, [editionCode, messages, playTurn]);
+
+  return { status, loadingStatus, statusError, state, messages, error, setError, loadStatus, startRecording, stopAndSendRecording, startSpeechFallback, submitText, stopAll };
 }
