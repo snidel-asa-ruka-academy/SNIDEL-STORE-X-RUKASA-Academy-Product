@@ -102,6 +102,37 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "423":
           $ref: "#/components/responses/Locked"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/staff/auth/change-password:
+    post:
+      tags: [Identity]
+      summary: "[STAFF/ADMIN] Đổi mật khẩu tài khoản nội bộ"
+      description: |
+        Chỉ dành cho tài khoản `STAFF` hoặc `ADMIN` đang `ACTIVE` đã đăng nhập bằng JWT nội bộ (HS256).
+        - Sai `currentPassword` → `400` với `code = "INVALID_CURRENT_PASSWORD"`, `field = "currentPassword"` (không trả `401`).
+        - `newPassword` trùng `currentPassword` → `400` với `code = "PASSWORD_UNCHANGED"`, `field = "newPassword"`.
+      operationId: staffChangePassword
+      security:
+        - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StaffChangePasswordRequest"
+      responses:
+        "204":
+          description: Đổi mật khẩu thành công (không có body)
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "423":
+          $ref: "#/components/responses/Locked"
 
   /api/v1/me:
     get:
@@ -1261,6 +1292,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Firebase Auth ID Token (RS256)
+    staffBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT nội bộ (HS256) cấp bởi `POST /api/v1/staff/auth/login` cho `STAFF` / `ADMIN`
 
   parameters:
     PageQuery:
@@ -1356,6 +1392,19 @@ components:
             $ref: "#/components/schemas/ProblemDetail"
     Locked:
       description: Tài khoản đang bị khóa
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+    TooManyRequests:
+      description: Quá nhiều lần đăng nhập thất bại, vui lòng thử lại sau
+      headers:
+        Retry-After:
+          description: Số giây phải chờ trước khi thử lại
+          schema:
+            type: integer
+            minimum: 1
+          example: 900
       content:
         application/problem+json:
           schema:
@@ -1582,6 +1631,20 @@ components:
           format: date-time
         user:
           $ref: "#/components/schemas/UserProfile"
+
+    StaffChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          description: Mật khẩu hiện tại của tài khoản nội bộ
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Mật khẩu mới (8–128 ký tự), không được trùng mật khẩu hiện tại
 
     AdminUpdateUserRequest:
       type: object

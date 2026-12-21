@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "82a476c1-0fb1-51aa-989f-823d4c486b3b",
-    "name": "SNIDEL × ASA & RUKA Store — Full API (46 OpenAPI Endpoints)",
-    "description": "Bộ sưu tập đầy đủ toàn bộ 46 operations trên 37 paths theo openapi.yaml, kèm Firebase Auth Helper và negative tests.",
+    "name": "SNIDEL × ASA & RUKA Store — Full API (49 OpenAPI Endpoints)",
+    "description": "Bộ sưu tập đầy đủ toàn bộ 49 operations trên 39 paths theo openapi.yaml, kèm Firebase Auth Helper, Staff Auth nội bộ (STAFF/ADMIN) và negative tests.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -602,6 +602,134 @@
                   "pm.test(\"Response follows ProblemDetail\", function () {",
                   "    const data = pm.response.json();",
                   "    pm.expect(data.status).to.eql(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02b. Staff Auth (STAFF / ADMIN) [READY — Cụm 1]",
+      "description": "Xác thực nội bộ cho cổng quản trị: `POST /api/v1/staff/auth/login` cấp JWT HS256 (`staffAccessToken`), `POST /api/v1/staff/auth/change-password` đổi mật khẩu bằng JWT nội bộ đó.",
+      "item": [
+        {
+          "name": "POST /api/v1/staff/auth/login — [STAFF/ADMIN] Đăng nhập nội bộ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@snidel.vn\",\n  \"password\": \"ChangeMe@2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Staff login returns 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "    const data = pm.response.json();",
+                  "    if (data.accessToken) {",
+                  "        pm.environment.set(\"staffAccessToken\", data.accessToken);",
+                  "    }",
+                  "}",
+                  "if (pm.response.code === 429) {",
+                  "    pm.test(\"Rate limited has Retry-After\", function () {",
+                  "        pm.expect(pm.response.headers.get(\"Retry-After\")).to.not.be.undefined;",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /api/v1/staff/auth/change-password — [STAFF/ADMIN] Đổi mật khẩu nội bộ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/staff/auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "staff",
+                "auth",
+                "change-password"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"ChangeMe@2026\",\n  \"newPassword\": \"NewStrongPass@2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{staffAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Change password returns 204\", function () {",
+                  "    pm.response.to.have.status(204);",
                   "});"
                 ]
               }
@@ -2067,6 +2195,60 @@
         {
           "name": "8.4 Users & Stats",
           "item": [
+            {
+              "name": "POST /api/v1/admin/users — [ADMIN] Tạo tài khoản nhân sự STAFF/ADMIN",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "type": "text"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/admin/users",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "v1",
+                    "admin",
+                    "users"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"staff.new@snidel.vn\",\n  \"fullName\": \"Nhân viên mới SNIDEL\",\n  \"password\": \"StaffStrong@2026\",\n  \"role\": \"STAFF\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "response": [],
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Create staff user returns 201\", function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "if (pm.response.code === 201) {",
+                      "    const data = pm.response.json();",
+                      "    if (data.id) {",
+                      "        pm.environment.set(\"targetUserId\", String(data.id));",
+                      "    }",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            },
             {
               "name": "GET /api/v1/admin/users — [ADMIN] Danh sách người dùng",
               "request": {

@@ -50,7 +50,7 @@ store-app/
 
 - **Expo Router** (file-based), TypeScript **strict**. Một codebase chạy web + iOS + Android; code riêng nền tảng dùng `Platform.select` / file `.web.tsx`.
 - Cấu trúc theo feature: `features/{catalog,cart,checkout,orders,auth}/{components,hooks,api,types}`; `components/ui` cho thành phần dùng chung.
-- Gọi API: một `apiClient` duy nhất (base URL từ `EXPO_PUBLIC_API_URL`), gắn token, xử lý 401 (refresh/đăng xuất), map lỗi `ProblemDetail` → thông báo tiếng Việt, hiển thị lỗi theo `field`.
+- Gọi API: một `apiClient` duy nhất (base URL từ `EXPO_PUBLIC_API_BASE_URL`), gắn token, xử lý 401 (refresh/đăng xuất), map lỗi `ProblemDetail` → thông báo tiếng Việt, hiển thị lỗi theo `field`.
 - Dữ liệu server: TanStack Query (cache, retry, phân trang). State cục bộ gọn (Zustand/Context) — hỏi trước khi thêm thư viện mới.
 - Token lưu ở `expo-secure-store` (native) / cookie httpOnly hoặc bộ nhớ (web); không lưu token ở nơi lộ.
 - Giao diện: theo đúng bảng màu/typography của landing; tối giản, tương phản đạt chuẩn, **không gradient neon, không animation thừa** (Unslop). Dùng ảnh/dữ liệu thật từ API; **không fallback dữ liệu giả** làm sai nghiệp vụ. Phân biệt rõ trạng thái **lỗi** và **rỗng**; có loading skeleton.
@@ -79,7 +79,7 @@ store-app/
 | Thành phần | Nơi chạy | Ghi chú |
 |---|---|---|
 | Landing | Vercel (đã có) | nút Store → domain store |
-| Store web (Expo export) | Vercel | `npx expo export -p web`, output `dist`; biến `EXPO_PUBLIC_API_URL` trỏ BE |
+| Store web (Expo export) | Vercel | `npx expo export -p web`, output `dist`; biến `EXPO_PUBLIC_API_BASE_URL` trỏ BE |
 | App | EAS Build (APK) / Expo Go cho demo | |
 
 **Số liệu phải đo, lưu ở `docs/metrics/` (ghi ngày đo, thiết bị/cấu hình, tool):**
@@ -89,6 +89,8 @@ store-app/
 - Chất lượng: số test, coverage, thời gian build CI.
 
 **CI/CD (GitHub Actions):** `push/PR` → type-check + lint + test → build web → deploy Vercel (main). Biến môi trường để ở Vercel/EAS secrets, chỉ commit `.env.example`. Chỉ biến `EXPO_PUBLIC_*` được lộ ra client, **không bao giờ đưa secret vào đó**.
+
+> **Tên biến môi trường chuẩn:** dùng `EXPO_PUBLIC_API_BASE_URL` cho base URL của Backend. `apiClient` vẫn đọc `EXPO_PUBLIC_API_URL` như fallback tương thích ngược cho các bản build cũ — không dùng cho cấu hình mới.
 
 ---
 

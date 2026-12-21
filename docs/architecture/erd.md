@@ -43,6 +43,7 @@ erDiagram
         varchar full_name
         varchar phone
         varchar avatar_url
+        varchar password_hash
         varchar role
         varchar status
         datetime created_at
@@ -249,12 +250,15 @@ Lưu thông tin tài khoản nội bộ ánh xạ từ Firebase Auth (`firebase_
 | `full_name` | `VARCHAR(150)` | `NOT NULL` | Tên hiển thị |
 | `phone` | `VARCHAR(20)` | `NULL` | Số điện thoại liên hệ |
 | `avatar_url` | `VARCHAR(500)` | `NULL` | URL ảnh đại diện |
+| `password_hash` | `VARCHAR(255)` | `NULL` | BCrypt hash mật khẩu nội bộ cho `STAFF`/`ADMIN`; `NULL` với tài khoản chỉ dùng Firebase |
 | `role` | `VARCHAR(20)` | `NOT NULL DEFAULT 'CUSTOMER'` | `CUSTOMER`, `STAFF`, `ADMIN` |
 | `status` | `VARCHAR(20)` | `NOT NULL DEFAULT 'ACTIVE'` | `ACTIVE`, `LOCKED` |
 | `created_at` | `DATETIME` | `NOT NULL DEFAULT CURRENT_TIMESTAMP` | UTC |
 | `updated_at` | `DATETIME` | `NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP` | UTC |
 
 - **Indexes:** `uk_users_firebase_uid (firebase_uid)`, `uk_users_email (email)`, `idx_users_role_status (role, status)`.
+- **Migration `V3__staff_local_auth.sql`:** thêm cột `password_hash VARCHAR(255) NULL` (sau `avatar_url`) và seed 2 tài khoản nội bộ `admin@snidel.vn` (`ADMIN`) / `staff@snidel.vn` (`STAFF`) với `firebase_uid` dạng `local:seed-*`. **Không sửa file migration này** sau khi đã chạy trên Railway (tránh lệch Flyway checksum).
+- **Quy trình đổi mật khẩu Production:** sau khi deploy Backend mới, đổi ngay mật khẩu seed mặc định bằng `POST /api/v1/staff/auth/change-password` (JWT nội bộ `STAFF`/`ADMIN`), không cập nhật trực tiếp `password_hash` trong DB. Endpoint yêu cầu `currentPassword` + `newPassword` (8–128 ký tự, khác mật khẩu cũ) và trả `204 No Content`.
 
 #### `user_addresses`
 Sổ địa chỉ giao hàng của người dùng đã đăng nhập. Cho phép `district` `NULL` để tương thích cấu trúc hành chính 2 cấp mới của Việt Nam.
