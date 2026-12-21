@@ -32,6 +32,8 @@ tags:
     description: Thông báo trong ứng dụng
   - name: Admin
     description: Quản trị danh mục, sản phẩm, đơn hàng, người dùng và thống kê
+  - name: Voice
+    description: Trợ lý giọng nói SNIDEL × ASA & RUKA Store
 
 paths:
   /actuator/health:
@@ -1285,6 +1287,112 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/v1/voice/status:
+    get:
+      tags: [Voice]
+      summary: Kiểm tra cấu hình dịch vụ Voice Stylist
+      operationId: getVoiceStatus
+      security: []
+      responses:
+        "200":
+          description: Trạng thái Voice Stylist và provider đã cấu hình
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceStatusResponse"
+
+  /api/v1/voice/stylist:
+    post:
+      tags: [Voice]
+      summary: Gửi audio để nhận tư vấn bằng giọng nói
+      description: Trả audio MPEG và các đoạn hội thoại đã URL-encode theo UTF-8 trong response headers.
+      operationId: voiceStylistTurn
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                  maxLength: 5242880
+                  description: Tệp âm thanh tối đa 5 MB.
+                history:
+                  type: string
+                  description: Lịch sử hội thoại dạng JSON (tối đa 6 message).
+                editionCode:
+                  type: string
+                  description: Mã edition dùng để giới hạn ngữ cảnh sản phẩm.
+      responses:
+        "200":
+          description: Audio tư vấn dạng MPEG
+          headers:
+            X-User-Text:
+              description: Nội dung người dùng nhận diện được, URL-encoded UTF-8.
+              schema:
+                type: string
+            X-Reply-Text:
+              description: Nội dung phản hồi, URL-encoded UTF-8.
+              schema:
+                type: string
+            X-Voice-STT-Provider:
+              description: Nhà cung cấp STT đã xử lý audio.
+              schema:
+                type: string
+                enum: [deepgram, cloudflare]
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/voice/chat-tts:
+    post:
+      tags: [Voice]
+      summary: Tạo phản hồi giọng nói từ văn bản
+      description: Trả audio MPEG và các đoạn hội thoại đã URL-encode theo UTF-8 trong response headers.
+      operationId: voiceChatTts
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceChatRequest"
+      responses:
+        "200":
+          description: Audio tư vấn dạng MPEG
+          headers:
+            X-User-Text:
+              description: Nội dung văn bản người dùng gửi, URL-encoded UTF-8.
+              schema:
+                type: string
+            X-Reply-Text:
+              description: Nội dung phản hồi, URL-encoded UTF-8.
+              schema:
+                type: string
+          content:
+            audio/mpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
 components:
   securitySchemes:
     firebaseBearer:
@@ -1409,6 +1517,13 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/ProblemDetail"
+    ServiceUnavailable:
+      description: |
+        Dịch vụ Voice chưa được cấu hình (VOICE_NOT_CONFIGURED) hoặc nhà cung cấp STT không khả dụng (STT_UNAVAILABLE).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
 
   schemas:
     ProblemDetail:
@@ -1442,6 +1557,59 @@ components:
             - "null"
           description: Tên trường lỗi (nếu là lỗi validation)
           example: quantity
+
+    VoiceStatusResponse:
+      type: object
+      required: [enabled, sttConfigured, llmConfigured, ttsConfigured, providers]
+      properties:
+        enabled:
+          type: boolean
+        sttConfigured:
+          type: boolean
+        llmConfigured:
+          type: boolean
+        ttsConfigured:
+          type: boolean
+        providers:
+          type: object
+          required: [sttPrimary, sttFallback, llm, tts]
+          properties:
+            sttPrimary:
+              type: [string, "null"]
+              example: deepgram
+            sttFallback:
+              type: [string, "null"]
+              example: cloudflare
+            llm:
+              type: [string, "null"]
+              example: gemini
+            tts:
+              type: [string, "null"]
+              example: elevenlabs
+
+    VoiceHistoryMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+
+    VoiceChatRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+        history:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/VoiceHistoryMessage"
+        editionCode:
+          type: string
 
     UserRole:
       type: string
