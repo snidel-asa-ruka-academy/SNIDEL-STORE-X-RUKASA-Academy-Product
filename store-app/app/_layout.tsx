@@ -60,6 +60,7 @@ export default function RootLayout() {
             <Stack.Screen name="addresses" />
             <Stack.Screen name="notifications" />
             <Stack.Screen name="ai-tryon" />
+            <Stack.Screen name="voice-stylist" />
             <Stack.Screen name="qr-scanner" options={{ presentation: "modal" }} />
             <Stack.Screen
               name="+not-found"
