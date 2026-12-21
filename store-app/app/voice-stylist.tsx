@@ -1,0 +1,136 @@
+import React, { useState } from "react";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Mic, Send, Square, Volume2 } from "lucide-react-native";
+import { TopBar } from "@/components/ui/TopBar";
+import { useVoiceStylist } from "@/features/voice";
+import { colors, fontFamilies, radii, spacing } from "@/theme";
+
+const suggestions = [
+  "Gợi ý một set đồ đi làm thanh lịch",
+  "Áo cardigan nào hợp với chân váy xếp ly?",
+  "Tư vấn màu sắc cho buổi hẹn cuối tuần",
+];
+
+export default function VoiceStylistScreen() {
+  const [text, setText] = useState("");
+  const [edition, setEdition] = useState<string | undefined>(undefined);
+  const voice = useVoiceStylist(edition);
+  const busy = voice.state === "processing" || voice.state === "speaking";
+  const statusLabel = voice.state === "recording" ? "Đang nghe…" : voice.state === "processing" ? "Đang suy nghĩ…" : voice.state === "speaking" ? "Đang trả lời…" : "";
+  const configured = voice.status?.enabled && voice.status.sttConfigured && voice.status.llmConfigured && voice.status.ttsConfigured;
+
+  const send = () => {
+    const message = text.trim();
+    if (!message) return;
+    setText("");
+    void voice.submitText(message);
+  };
+
+  return (
+    <SafeAreaView style={styles.screen} edges={["top"]}>
+    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <TopBar title="Trợ lý giọng nói" leftMode="back" />
+      <View style={styles.editions}>
+        {[{ label: "Tất cả", code: undefined }, { label: "1023", code: "1023" }, { label: "1201", code: "1201" }].map((item) => (
+          <Pressable key={item.label} accessibilityRole="button" accessibilityState={{ selected: edition === item.code }} onPress={() => setEdition(item.code)} style={[styles.edition, edition === item.code && styles.editionActive]}>
+            <Text style={[styles.editionText, edition === item.code && styles.editionTextActive]}>{item.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      {voice.loadingStatus ? (
+        <View style={styles.centerState}><ActivityIndicator color={colors.mocha} /><Text style={styles.bodyText}>Đang kiểm tra trạng thái dịch vụ…</Text></View>
+      ) : voice.statusError ? (
+        <View style={styles.centerState}>
+          <Text style={styles.heading}>Không lấy được trạng thái dịch vụ</Text><Text style={styles.bodyText}>{voice.statusError}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void voice.loadStatus()} style={styles.retry}><Text style={styles.retryText}>Thử lại</Text></Pressable>
+        </View>
+      ) : (
+        <>
+          {!configured && <View style={styles.notice}><Text style={styles.noticeTitle}>Dịch vụ giọng nói chưa sẵn sàng</Text><Text style={styles.bodyText}>Một số API key chưa được cấu hình. Bạn vẫn có thể nhập câu hỏi; âm thanh sẽ chỉ phát khi dịch vụ được bật đầy đủ.</Text></View>}
+          <ScrollView style={styles.conversation} contentContainerStyle={styles.conversationContent} keyboardShouldPersistTaps="handled">
+            {voice.messages.length === 0 ? (
+              <View style={styles.greeting}>
+                <View style={styles.greetingIcon}><Volume2 size={22} color={colors.mocha} strokeWidth={1.7} /></View>
+                <Text style={styles.heading}>Xin chào, mình có thể giúp gì?</Text>
+                <Text style={[styles.bodyText, { textAlign: "center" }]}>Cùng tìm một thiết kế phù hợp với phong cách của bạn.</Text>
+                <View style={styles.suggestions}>{suggestions.map((suggestion) => <Pressable key={suggestion} accessibilityRole="button" onPress={() => void voice.submitText(suggestion)} style={styles.suggestion}><Text style={styles.suggestionText}>{suggestion}</Text></Pressable>)}</View>
+              </View>
+            ) : voice.messages.map((message) => (
+              <View key={message.id} style={[styles.message, message.role === "user" ? styles.userMessage : styles.assistantMessage]}>
+                <Text style={[styles.messageLabel, message.role === "user" && styles.userMessageLabel]}>{message.role === "user" ? "BẠN" : "STYLIST"}</Text>
+                <Text style={[styles.messageText, message.role === "user" && styles.userMessageText]}>{message.content}</Text>
+                {message.sttProvider && <Text style={[styles.provider, message.role === "user" && styles.userProvider]}>Nhận diện: {message.sttProvider}</Text>}
+              </View>
+            ))}
+            {statusLabel ? <View style={styles.liveStatus}><ActivityIndicator size="small" color={colors.mocha} /><Text style={styles.bodyText}>{statusLabel}</Text></View> : null}
+            {voice.error ? <View style={styles.errorBox}><Text style={styles.errorText}>{voice.error}</Text></View> : null}
+          </ScrollView>
+        </>
+      )}
+
+      <View style={styles.controls}>
+        <View style={styles.inputRow}>
+          <TextInput accessibilityLabel="Tin nhắn cho stylist" value={text} onChangeText={setText} onSubmitEditing={send} returnKeyType="send" placeholder="Nhập câu hỏi của bạn…" placeholderTextColor={colors.mocha} style={styles.input} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" disabled={!text.trim()} onPress={send} style={[styles.sendButton, !text.trim() && styles.disabled]}><Send size={19} color={colors.ivory} strokeWidth={1.8} /></Pressable>
+        </View>
+        <View style={styles.actionRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={voice.state === "recording" ? "Dừng ghi âm" : "Bắt đầu nói với stylist"} onPress={() => voice.state === "recording" ? voice.stopAll() : void voice.startRecording()} style={[styles.micButton, voice.state === "recording" && styles.micActive]}><Mic size={24} color={colors.ivory} strokeWidth={1.8} /></Pressable>
+          {(busy || voice.state === "recording") && <Pressable accessibilityRole="button" accessibilityLabel="Dừng" onPress={voice.stopAll} style={styles.stopButton}><Square size={16} color={colors.charcoal} fill={colors.charcoal} /><Text style={styles.stopText}>Dừng</Text></Pressable>}
+          {Platform.OS === "web" && <Pressable accessibilityRole="button" onPress={voice.startSpeechFallback} style={styles.speechButton}><Text style={styles.speechText}>Nhận diện bằng trình duyệt</Text></Pressable>}
+        </View>
+        {Platform.OS !== "web" && <Text style={styles.nativeNote}>Thu âm micro trên iOS và Android sẽ được bổ sung ở bản native build Slice 6.</Text>}
+      </View>
+    </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  editions: { flexDirection: "row", justifyContent: "center", gap: spacing.sm, paddingVertical: spacing.sm },
+  edition: { minHeight: 34, paddingHorizontal: spacing.md, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, justifyContent: "center" },
+  editionActive: { backgroundColor: colors.charcoal, borderColor: colors.charcoal },
+  editionText: { color: colors.textSecondary, fontFamily: fontFamilies.sansMedium, fontSize: 12 },
+  editionTextActive: { color: colors.ivory },
+  notice: { marginHorizontal: spacing.md, marginBottom: spacing.sm, padding: spacing.md, backgroundColor: colors.surface, borderLeftWidth: 3, borderLeftColor: colors.blush, gap: 4 },
+  noticeTitle: { color: colors.textPrimary, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
+  conversation: { flex: 1 },
+  conversationContent: { padding: spacing.md, gap: spacing.md, flexGrow: 1 },
+  centerState: { flex: 1, alignItems: "center", justifyContent: "center", padding: spacing.xl, gap: spacing.md },
+  greeting: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.sm, gap: spacing.sm },
+  greetingIcon: { width: 48, height: 48, borderRadius: radii.pill, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", marginBottom: spacing.xs },
+  heading: { color: colors.textPrimary, fontFamily: fontFamilies.displayBold, fontSize: 19, textAlign: "center" },
+  bodyText: { color: colors.textSecondary, fontFamily: fontFamilies.sansRegular, fontSize: 13, lineHeight: 19 },
+  suggestions: { width: "100%", gap: spacing.sm, marginTop: spacing.md },
+  suggestion: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.md },
+  suggestionText: { color: colors.textPrimary, fontFamily: fontFamilies.sansMedium, fontSize: 13 },
+  message: { maxWidth: "86%", padding: spacing.md, borderRadius: radii.lg, gap: 5 },
+  userMessage: { alignSelf: "flex-end", backgroundColor: colors.charcoal, borderBottomRightRadius: radii.sm },
+  assistantMessage: { alignSelf: "flex-start", backgroundColor: colors.surface, borderBottomLeftRadius: radii.sm },
+  messageLabel: { color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 9, letterSpacing: 1.1 },
+  userMessageLabel: { color: colors.blush },
+  messageText: { color: colors.textPrimary, fontFamily: fontFamilies.sansRegular, fontSize: 14, lineHeight: 21 },
+  userMessageText: { color: colors.ivory },
+  provider: { color: colors.textSecondary, fontFamily: fontFamilies.sansRegular, fontSize: 10, marginTop: 2 },
+  userProvider: { color: colors.greige },
+  liveStatus: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  errorBox: { padding: spacing.sm, backgroundColor: colors.surface, borderRadius: radii.md },
+  errorText: { color: colors.error, fontFamily: fontFamilies.sansRegular, fontSize: 12 },
+  retry: { minHeight: 44, paddingHorizontal: spacing.lg, justifyContent: "center", backgroundColor: colors.charcoal, borderRadius: radii.pill },
+  retryText: { color: colors.ivory, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
+  controls: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.md, borderTopWidth: 1, borderColor: colors.border, gap: spacing.sm, backgroundColor: colors.background },
+  inputRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  input: { flex: 1, minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: radii.pill, paddingHorizontal: spacing.md, color: colors.textPrimary, fontFamily: fontFamilies.sansRegular, fontSize: 14, backgroundColor: colors.surface },
+  sendButton: { width: 46, height: 46, borderRadius: radii.pill, backgroundColor: colors.charcoal, alignItems: "center", justifyContent: "center" },
+  disabled: { opacity: 0.45 },
+  actionRow: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.md },
+  micButton: { width: 60, height: 60, borderRadius: radii.pill, backgroundColor: colors.charcoal, alignItems: "center", justifyContent: "center" },
+  micActive: { backgroundColor: colors.mocha },
+  stopButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.md, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  stopText: { color: colors.textPrimary, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
+  speechButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
+  speechText: { color: colors.textSecondary, textDecorationLine: "underline", fontFamily: fontFamilies.sansMedium, fontSize: 11 },
+  nativeNote: { color: colors.textSecondary, textAlign: "center", fontFamily: fontFamilies.sansRegular, fontSize: 10 },
+});

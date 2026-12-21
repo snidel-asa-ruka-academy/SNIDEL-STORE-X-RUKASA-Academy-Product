@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { ArrowRight, Bell, QrCode, Search } from "lucide-react-native";
+import { ArrowRight, Bell, Mic, QrCode, Search } from "lucide-react-native";
 import { BottomScrim, ProductCard, StateView } from "@/components/ui";
 import {
   formatEditDisplay,
@@ -138,6 +138,15 @@ export default function StoreHomeScreen() {
                 style={styles.glassIconBtn}
               >
                 <Bell size={18} color={colors.charcoal} strokeWidth={1.9} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Trợ lý giọng nói SNIDEL"
+                onPress={() => router.push("/voice-stylist")}
+                hitSlop={4}
+                style={styles.glassIconBtn}
+              >
+                <Mic size={18} color={colors.charcoal} strokeWidth={1.9} />
               </Pressable>
             </View>
           </View>
