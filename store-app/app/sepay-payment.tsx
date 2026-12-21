@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import * as Clipboard from "expo-clipboard";
 import { Clock, Copy, QrCode } from "lucide-react-native";
 import { Badge, Button, StateView, TopBar } from "@/components/ui";
 import { useAuthStore } from "@/features/auth";
@@ -122,13 +123,13 @@ export default function SepayPaymentScreen() {
 
   const handleCopyCode = async () => {
     if (!lastPlacedOrder) return;
+    setCopied(false);
+    setErrorMessage(null);
     try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(lastPlacedOrder.orderCode);
-      }
+      await Clipboard.setStringAsync(lastPlacedOrder.orderCode);
       setCopied(true);
     } catch {
-      setCopied(true);
+      setErrorMessage("Không thể sao chép mã đơn hàng. Vui lòng thử lại.");
     }
   };
 

@@ -116,6 +116,7 @@ export function createApiClient(config: ApiClientConfig = {}, useRuntimeHandlers
     path: string,
     options: RequestOptions = {},
     hasRetried = false,
+    overrideToken?: string,
   ): Promise<T> {
     const normalizedPath = path.startsWith("/") ? path : `/${path}`;
     const url = `${baseUrl}${normalizedPath}`;
@@ -141,7 +142,7 @@ export function createApiClient(config: ApiClientConfig = {}, useRuntimeHandlers
     }
 
     if (!options.skipAuth) {
-      const token = await getToken(hasRetried);
+      const token = overrideToken ?? (await getToken(hasRetried));
       if (token) {
         headers.set("Authorization", `Bearer ${token}`);
       }
@@ -185,7 +186,7 @@ export function createApiClient(config: ApiClientConfig = {}, useRuntimeHandlers
       if (response.status === 401 && !options.skipAuth && !hasRetried) {
         const refreshedToken = await getToken(true);
         if (refreshedToken) {
-          return request<T>(path, options, true);
+          return request<T>(path, options, true, refreshedToken);
         }
       }
 
