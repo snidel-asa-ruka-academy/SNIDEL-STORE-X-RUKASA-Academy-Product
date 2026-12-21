@@ -60,15 +60,22 @@ export function useVoiceStylist(editionCode?: string) {
     abortRef.current?.abort();
     abortRef.current = null;
     if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.src = "";
+      const activeAudio = audioRef.current;
       audioRef.current = null;
+      activeAudio.onended = null;
+      activeAudio.onerror = null;
+      activeAudio.pause();
+      activeAudio.removeAttribute("src");
+      activeAudio.load();
     }
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = null;
     }
-    if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.onstop = null;
+      recorderRef.current.stop();
+    }
     recorderRef.current = null;
     speechRef.current?.stop();
     speechRef.current = null;
