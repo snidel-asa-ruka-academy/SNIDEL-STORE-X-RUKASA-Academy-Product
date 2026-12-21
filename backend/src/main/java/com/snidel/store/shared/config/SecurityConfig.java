@@ -196,7 +196,8 @@ public class SecurityConfig {
         cfg.setAllowedOrigins(origins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
-        cfg.setExposedHeaders(List.of("Retry-After", "X-User-Text", "X-Reply-Text", "X-Voice-STT-Provider"));
+        cfg.setExposedHeaders(List.of("Retry-After", "X-User-Text", "X-Reply-Text", "X-Voice-STT-Provider",
+                "X-Voice-Products", "X-Voice-Action"));
         cfg.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cfg);

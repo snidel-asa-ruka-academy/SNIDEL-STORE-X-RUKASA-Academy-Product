@@ -89,6 +89,12 @@ public class VoiceController {
         if (result.sttProvider() != null) {
             headers.set("X-Voice-STT-Provider", result.sttProvider());
         }
+        if (result.products() != null && !result.products().isEmpty()) {
+            headers.set("X-Voice-Products", encodeHeader(jsonMapper.writeValueAsString(result.products())));
+        }
+        if (result.action() != null) {
+            headers.set("X-Voice-Action", encodeHeader(jsonMapper.writeValueAsString(result.action())));
+        }
         return ResponseEntity.ok().headers(headers).body(result.body());
     }
 
@@ -110,6 +116,12 @@ public class VoiceController {
         headers.setContentType(MediaType.parseMediaType("audio/mpeg"));
         headers.set("X-User-Text", encodeHeader(result.userText()));
         headers.set("X-Reply-Text", encodeHeader(result.replyText()));
+        if (result.products() != null && !result.products().isEmpty()) {
+            headers.set("X-Voice-Products", encodeHeader(jsonMapper.writeValueAsString(result.products())));
+        }
+        if (result.action() != null) {
+            headers.set("X-Voice-Action", encodeHeader(jsonMapper.writeValueAsString(result.action())));
+        }
         return ResponseEntity.ok().headers(headers).body(result.body());
     }
 

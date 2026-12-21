@@ -1,6 +1,10 @@
 package com.snidel.store.voice.controller;
 
 import com.snidel.store.catalog.api.CatalogApi;
+import com.snidel.store.catalog.domain.CatalogStatus;
+import com.snidel.store.catalog.dto.response.ProductDetailResponse;
+import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
+import com.snidel.store.catalog.dto.response.ProductVariantResponse;
 import com.snidel.store.shared.config.SecurityConfig;
 import com.snidel.store.shared.exception.GlobalExceptionHandler;
 import com.snidel.store.shared.exception.ServiceUnavailableException;
@@ -26,9 +30,12 @@ import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBo
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -107,12 +114,46 @@ class VoiceControllerTest {
                 .andExpect(jsonPath("$.providers.tts").value("elevenlabs"));
     }
 
+    private static ProductSummaryResponse tweedProduct() {
+        return new ProductSummaryResponse(
+                11L, "Áo tweed greige", "ao-tweed-greige", "Áo", "1023", null,
+                new BigDecimal("3490000"), "https://example.com/tweed.jpg", true, CatalogStatus.ACTIVE);
+    }
+
+    private static ProductVariantResponse tweedVariant() {
+        return new ProductVariantResponse(
+                101L, "SKU-TWEED-M", "Greige", "#B8B2A7", "M",
+                new BigDecimal("3490000"), null, 5, CatalogStatus.ACTIVE);
+    }
+
+    private static GeminiLlmClient.LlmVoiceResult llmResult(
+            String reply, List<String> slugs, GeminiLlmClient.VoiceActionIntent action) {
+        return new GeminiLlmClient.LlmVoiceResult(reply, slugs, action);
+    }
+
+    private void stubCatalogWithTweed() {
+        ProductSummaryResponse product = tweedProduct();
+        var page = new com.snidel.store.shared.dto.PageResponse<>(
+                List.of(product),
+                new com.snidel.store.shared.dto.PageMeta(0, 20, 1, 1, false));
+        when(catalogApi.listAdminProducts(any())).thenReturn(page);
+        var detail = new ProductDetailResponse(
+                11L, "Áo tweed greige", "ao-tweed-greige", null, "1023", null,
+                null, null, new BigDecimal("3490000"), CatalogStatus.ACTIVE,
+                List.of(tweedVariant()), List.of());
+        when(catalogApi.findPublicProductBySlug(eq("ao-tweed-greige"))).thenReturn(Optional.of(detail));
+        when(catalogApi.findPublicProductBySlug(any())).thenAnswer(invocation -> {
+            String slug = invocation.getArgument(0);
+            return "ao-tweed-greige".equals(slug) ? Optional.of(detail) : Optional.empty();
+        });
+    }
+
     @Test
     void stylist_ok_returnsAudioMpegWithEncodedHeaders() throws Exception {
         when(sttOrchestrator.transcribe(any(), eq("audio/webm")))
                 .thenReturn(new SttFallbackOrchestrator.SttResult("Cho mình áo tweed màu greige", "deepgram"));
-        when(llmClient.chat(eq("Cho mình áo tweed màu greige"), any(), any()))
-                .thenReturn("Áo tweed greige còn hàng, giá 3.490.000 VND ạ.");
+        when(llmClient.chatStructured(eq("Cho mình áo tweed màu greige"), any(), any(), any()))
+                .thenReturn(llmResult("Áo tweed greige còn hàng, giá 3.490.000 VND ạ.", List.of("ao-tweed-greige"), null));
         when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
 
         MockMultipartFile audio = new MockMultipartFile(
@@ -176,8 +217,9 @@ class VoiceControllerTest {
 
     @Test
     void chatTts_ok_returnsAudioMpegWithEncodedHeaders() throws Exception {
-        when(llmClient.chat(eq("Áo ivory còn màu nào không?"), any(), any()))
-                .thenReturn("Áo ivory còn size M ạ.");
+        stubCatalogWithTweed();
+        when(llmClient.chatStructured(eq("Áo ivory còn màu nào không?"), any(), any(), any()))
+                .thenReturn(llmResult("Áo ivory còn size M ạ.", List.of(), null));
         when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
 
         String body = "{\"text\":\"Áo ivory còn màu nào không?\",\"editionCode\":\"1023\"}";
@@ -205,7 +247,7 @@ class VoiceControllerTest {
 
     @Test
     void chatTts_missingLlmKey_returns503() throws Exception {
-        when(llmClient.chat(any(), any(), any()))
+        when(llmClient.chatStructured(any(), any(), any(), any()))
                 .thenThrow(new ServiceUnavailableException("VOICE_NOT_CONFIGURED",
                         "Trợ lý giọng nói chưa được cấu hình."));
         String body = "{\"text\":\"Chào bạn\"}";
@@ -218,7 +260,7 @@ class VoiceControllerTest {
 
     @Test
     void chatTts_missingLlmKey_withAudioAccept_returns503ProblemJsonNot406() throws Exception {
-        when(llmClient.chat(any(), any(), any()))
+        when(llmClient.chatStructured(any(), any(), any(), any()))
                 .thenThrow(new ServiceUnavailableException("VOICE_NOT_CONFIGURED",
                         "Trợ lý giọng nói chưa được cấu hình."));
         String body = "{\"text\":\"Chào bạn\"}";
@@ -245,7 +287,46 @@ class VoiceControllerTest {
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.hamcrest.Matchers.containsString("X-Voice-STT-Provider")))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        org.hamcrest.Matchers.containsString("X-Voice-Products")))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        org.hamcrest.Matchers.containsString("X-Voice-Action")))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.hamcrest.Matchers.containsString("Retry-After")));
+    }
+
+    @Test
+    void chatTts_withAction_returnsProductsAndActionHeaders() throws Exception {
+        stubCatalogWithTweed();
+        var intent = new GeminiLlmClient.VoiceActionIntent(
+                "ADD_TO_CART", "ao-tweed-greige", 101L, "Greige", "M", 2);
+        when(llmClient.chatStructured(eq("Thêm áo tweed greige size M cho mình"), any(), any(), any()))
+                .thenReturn(llmResult("Mình thêm Áo tweed greige size M vào giỏ cho bạn rồi ạ.",
+                        List.of("ao-tweed-greige"), intent));
+        when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
+
+        String body = "{\"text\":\"Thêm áo tweed greige size M cho mình\"}";
+        var result = mockMvc.perform(post("/api/v1/voice/chat-tts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("audio/mpeg"))
+                .andReturn();
+
+        String productsHeader = result.getResponse().getHeader("X-Voice-Products");
+        String actionHeader = result.getResponse().getHeader("X-Voice-Action");
+        assertThat(productsHeader).isNotNull();
+        assertThat(actionHeader).isNotNull();
+        String productsJson = URLDecoder.decode(productsHeader, StandardCharsets.UTF_8);
+        String actionJson = URLDecoder.decode(actionHeader, StandardCharsets.UTF_8);
+        assertThat(productsJson).contains("\"slug\":\"ao-tweed-greige\"");
+        assertThat(productsJson).contains("\"name\":\"Áo tweed greige\"");
+        assertThat(actionJson).contains("\"type\":\"ADD_TO_CART\"");
+        assertThat(actionJson).contains("\"variantId\":101");
+        assertThat(actionJson).contains("\"sku\":\"SKU-TWEED-M\"");
+        assertThat(actionJson).contains("\"quantity\":2");
+        assertThat(actionJson).doesNotContain("\"colorHex\":null");
+        assertThat(productsHeader).doesNotContain("+");
+        assertThat(actionHeader).doesNotContain("+");
     }
 
     @Test

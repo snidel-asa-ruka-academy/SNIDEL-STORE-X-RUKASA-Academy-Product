@@ -5,7 +5,6 @@ import com.snidel.store.voice.config.VoiceProperties;
 import com.snidel.store.voice.dto.VoiceHistoryMessage;
 import com.snidel.store.voice.service.VoiceCatalogContextService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -24,7 +23,24 @@ import java.util.Map;
 public class GeminiLlmClient {
 
     static final int MAX_HISTORY_TURNS = 6;
-    static final int MAX_OUTPUT_TOKENS = 160;
+    static final int MAX_OUTPUT_TOKENS = 320;
+
+    public record VoiceActionIntent(
+            String type,
+            String slug,
+            Long variantId,
+            String colorName,
+            String size,
+            Integer quantity
+    ) {
+    }
+
+    public record LlmVoiceResult(
+            String reply,
+            List<String> recommendedSlugs,
+            VoiceActionIntent action
+    ) {
+    }
 
     private final VoiceProperties properties;
     private final VoiceCatalogContextService catalogContextService;
@@ -50,12 +66,21 @@ public class GeminiLlmClient {
     }
 
     public String chat(String userText, List<VoiceHistoryMessage> history, String editionCode) {
+        String catalogContext = catalogContextService.buildCatalogContext(editionCode);
+        return chatStructured(userText, history, editionCode, catalogContext).reply();
+    }
+
+    public LlmVoiceResult chatStructured(
+            String userText,
+            List<VoiceHistoryMessage> history,
+            String editionCode,
+            String catalogContext
+    ) {
         if (!isConfigured()) {
             throw new ServiceUnavailableException("VOICE_NOT_CONFIGURED",
                     "Trợ lý giọng nói chưa được cấu hình. Vui lòng dán API key LLM vào backend.");
         }
 
-        String catalogContext = catalogContextService.buildCatalogContext(editionCode);
         Map<String, Object> requestBody = buildRequestBody(userText, history, catalogContext);
 
         try {
@@ -66,12 +91,12 @@ public class GeminiLlmClient {
                     .body(requestBody)
                     .retrieve()
                     .body(String.class);
-            String reply = extractReplyText(responseBody);
-            if (reply == null || reply.isBlank()) {
+            String rawText = extractReplyText(responseBody);
+            if (rawText == null || rawText.isBlank()) {
                 throw new ServiceUnavailableException("LLM_UNAVAILABLE",
                         "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
             }
-            return reply.trim();
+            return parseLlmVoiceResult(rawText.trim());
         } catch (ServiceUnavailableException ex) {
             throw ex;
         } catch (RestClientResponseException ex) {
@@ -83,6 +108,86 @@ public class GeminiLlmClient {
             throw new ServiceUnavailableException("LLM_UNAVAILABLE",
                     "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
         }
+    }
+
+    LlmVoiceResult parseLlmVoiceResult(String rawText) {
+        if (rawText == null || rawText.isBlank()) {
+            return new LlmVoiceResult("", List.of(), null);
+        }
+        try {
+            JsonNode root = jsonMapper.readTree(rawText);
+            if (root == null || !root.isObject()) {
+                return new LlmVoiceResult(rawText, List.of(), null);
+            }
+            JsonNode replyNode = root.get("reply");
+            if (replyNode == null || replyNode.isNull() || replyNode.asString(null) == null
+                    || replyNode.asString().isBlank()) {
+                return new LlmVoiceResult(rawText, List.of(), null);
+            }
+            String reply = replyNode.asString().trim();
+
+            List<String> recommendedSlugs = new ArrayList<>();
+            JsonNode slugsNode = root.get("recommendedSlugs");
+            if (slugsNode != null && slugsNode.isArray()) {
+                for (JsonNode node : slugsNode) {
+                    if (node != null && !node.isNull() && node.asString(null) != null) {
+                        String slug = node.asString().trim();
+                        if (!slug.isBlank()) {
+                            recommendedSlugs.add(slug);
+                        }
+                    }
+                }
+            }
+
+            VoiceActionIntent action = null;
+            String actionType = textOrNull(root.get("actionType"));
+            String actionSlug = textOrNull(root.get("actionSlug"));
+            if (actionType != null && !"NONE".equalsIgnoreCase(actionType)
+                    && actionSlug != null && !actionSlug.isBlank()) {
+                Long variantId = longOrNull(root.get("actionVariantId"));
+                String colorName = textOrNull(root.get("actionColor"));
+                String size = textOrNull(root.get("actionSize"));
+                Integer quantity = intOrNull(root.get("actionQuantity"));
+                action = new VoiceActionIntent(
+                        actionType.trim().toUpperCase(Locale.ROOT),
+                        actionSlug.trim(),
+                        variantId,
+                        colorName,
+                        size,
+                        quantity
+                );
+            }
+            return new LlmVoiceResult(reply, recommendedSlugs, action);
+        } catch (RuntimeException ex) {
+            log.warn("Không đọc được JSON structured từ Gemini, dùng fallback text: {}", ex.getMessage());
+            return new LlmVoiceResult(rawText, List.of(), null);
+        }
+    }
+
+    private static String textOrNull(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        String value = node.asString(null);
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static Long longOrNull(JsonNode node) {
+        if (node == null || node.isNull() || !node.isNumber()) {
+            return null;
+        }
+        return node.asLong();
+    }
+
+    private static Integer intOrNull(JsonNode node) {
+        if (node == null || node.isNull() || !node.isNumber()) {
+            return null;
+        }
+        return node.asInt();
     }
 
     String buildUrl() {
@@ -126,8 +231,57 @@ public class GeminiLlmClient {
         Map<String, Object> generationConfig = new LinkedHashMap<>();
         generationConfig.put("maxOutputTokens", MAX_OUTPUT_TOKENS);
         generationConfig.put("temperature", 0.4);
+        generationConfig.put("responseMimeType", "application/json");
+        generationConfig.put("responseSchema", buildResponseSchema());
         body.put("generationConfig", generationConfig);
         return body;
+    }
+
+    static Map<String, Object> buildResponseSchema() {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "OBJECT");
+        schema.put("required", List.of("reply"));
+
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("reply", typeProperty("STRING"));
+        Map<String, Object> recommendedSlugs = new LinkedHashMap<>();
+        recommendedSlugs.put("type", "ARRAY");
+        recommendedSlugs.put("items", typeProperty("STRING"));
+        properties.put("recommendedSlugs", recommendedSlugs);
+
+        Map<String, Object> actionType = new LinkedHashMap<>();
+        actionType.put("type", "STRING");
+        actionType.put("enum", List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART"));
+        properties.put("actionType", actionType);
+
+        properties.put("actionSlug", nullableStringProperty());
+        properties.put("actionVariantId", nullableIntegerProperty());
+        properties.put("actionColor", nullableStringProperty());
+        properties.put("actionSize", nullableStringProperty());
+        properties.put("actionQuantity", nullableIntegerProperty());
+
+        schema.put("properties", properties);
+        return schema;
+    }
+
+    private static Map<String, Object> typeProperty(String type) {
+        Map<String, Object> property = new LinkedHashMap<>();
+        property.put("type", type);
+        return property;
+    }
+
+    private static Map<String, Object> nullableStringProperty() {
+        Map<String, Object> property = new LinkedHashMap<>();
+        property.put("type", "STRING");
+        property.put("nullable", true);
+        return property;
+    }
+
+    private static Map<String, Object> nullableIntegerProperty() {
+        Map<String, Object> property = new LinkedHashMap<>();
+        property.put("type", "INTEGER");
+        property.put("nullable", true);
+        return property;
     }
 
     static List<VoiceHistoryMessage> trimHistory(List<VoiceHistoryMessage> history) {
@@ -162,8 +316,16 @@ public class GeminiLlmClient {
         return "Bạn là nhân viên tư vấn thời trang độc lập của cửa hàng SNIDEL × ASA & RUKA Store. "
                 + "Tuyệt đối không mạo nhận là giọng nói, phát ngôn viên hay đại diện chính thức của SNIDEL, Ruka hay Asa. "
                 + "Chỉ xưng là trợ lý tư vấn của cửa hàng. "
-                + "Trả lời bằng văn nói tự nhiên tiếng Việt, tối đa 2-3 câu và dưới 60 từ. "
-                + "Không dùng Markdown, không emoji, không liệt kê bằng dấu đầu dòng. "
+                + "Bạn phải trả về JSON đúng schema với các trường reply, recommendedSlugs, actionType, actionSlug, "
+                + "actionVariantId, actionColor, actionSize, actionQuantity. "
+                + "Trường reply: văn nói tự nhiên tiếng Việt, 2-3 câu, dưới 60 từ, không Markdown, không emoji, "
+                + "không bao giờ đọc slug hay mã ID thành tiếng. "
+                + "Trường recommendedSlugs: 0-3 slug chính xác từ danh sách sản phẩm cho các sản phẩm được nhắc tới hoặc gợi ý. "
+                + "Đặt actionType là OPEN_PRODUCT kèm actionSlug chỉ khi khách đồng ý rõ hoặc yêu cầu mở/xem một sản phẩm cụ thể, "
+                + "hoặc muốn mua/thêm vào giỏ mà chưa nêu rõ màu và size. "
+                + "Đặt actionType là ADD_TO_CART kèm actionSlug và actionVariantId hoặc actionColor/actionSize/actionQuantity "
+                + "chỉ khi khách đồng ý mua/thêm vào giỏ và nêu rõ màu và size, hoặc sản phẩm chỉ có đúng 1 biến thể còn hàng. "
+                + "Trong mọi trường hợp còn lại đặt actionType là NONE. "
                 + "Chỉ nhắc tới sản phẩm, giá và tình trạng còn hàng lấy từ danh sách thật bên dưới, không bịa thêm thông tin. "
                 + "Nếu khách hỏi ngoài thời trang, hãy nhẹ nhàng kéo lại chủ đề váy, áo và phụ kiện SNIDEL. "
                 + "Ngữ cảnh sản phẩm thật:\n" + catalogContext;

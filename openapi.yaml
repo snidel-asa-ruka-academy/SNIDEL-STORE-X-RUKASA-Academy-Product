@@ -1344,6 +1344,14 @@ paths:
               schema:
                 type: string
                 enum: [deepgram, cloudflare]
+            X-Voice-Products:
+              description: Thẻ sản phẩm gợi ý dạng JSON array gồm VoiceProductCard, URL-encoded UTF-8. Chỉ có khi có sản phẩm gợi ý.
+              schema:
+                type: string
+            X-Voice-Action:
+              description: Hành động cấu trúc dạng JSON VoiceAction (OPEN_PRODUCT hoặc ADD_TO_CART), URL-encoded UTF-8. Chỉ có khi có hành động.
+              schema:
+                type: string
           content:
             audio/mpeg:
               schema:
@@ -1379,6 +1387,14 @@ paths:
                 type: string
             X-Reply-Text:
               description: Nội dung phản hồi, URL-encoded UTF-8.
+              schema:
+                type: string
+            X-Voice-Products:
+              description: Thẻ sản phẩm gợi ý dạng JSON array gồm VoiceProductCard, URL-encoded UTF-8. Chỉ có khi có sản phẩm gợi ý.
+              schema:
+                type: string
+            X-Voice-Action:
+              description: Hành động cấu trúc dạng JSON VoiceAction (OPEN_PRODUCT hoặc ADD_TO_CART), URL-encoded UTF-8. Chỉ có khi có hành động.
               schema:
                 type: string
           content:
@@ -1610,6 +1626,81 @@ components:
             $ref: "#/components/schemas/VoiceHistoryMessage"
         editionCode:
           type: string
+
+    VoiceProductCard:
+      type: object
+      required: [id, name, slug, basePrice, inStock]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        slug:
+          type: string
+        editionCode:
+          type:
+            - string
+            - "null"
+        basePrice:
+          type: integer
+          minimum: 0
+        primaryImageUrl:
+          type:
+            - string
+            - "null"
+        inStock:
+          type: boolean
+
+    VoiceAction:
+      type: object
+      required: [type, slug, productName]
+      properties:
+        type:
+          type: string
+          enum: [OPEN_PRODUCT, ADD_TO_CART]
+          description: Loại hành động. OPEN_PRODUCT chỉ mở trang sản phẩm; ADD_TO_CART thêm biến thể vào giỏ.
+        slug:
+          type: string
+        productName:
+          type: string
+        productId:
+          type: integer
+          format: int64
+          description: Chỉ có với ADD_TO_CART.
+        variantId:
+          type: integer
+          format: int64
+          description: Chỉ có với ADD_TO_CART.
+        sku:
+          type: string
+          description: Chỉ có với ADD_TO_CART.
+        colorName:
+          type: string
+          description: Chỉ có với ADD_TO_CART.
+        colorHex:
+          type: string
+          description: Chỉ có với ADD_TO_CART.
+        size:
+          type: string
+          description: Chỉ có với ADD_TO_CART.
+        imageUrl:
+          type: string
+          format: uri
+          description: Chỉ có với ADD_TO_CART.
+        unitPrice:
+          type: integer
+          minimum: 0
+          description: Chỉ có với ADD_TO_CART.
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: Chỉ có với ADD_TO_CART.
+        availableStock:
+          type: integer
+          minimum: 0
+          description: Chỉ có với ADD_TO_CART.
 
     UserRole:
       type: string

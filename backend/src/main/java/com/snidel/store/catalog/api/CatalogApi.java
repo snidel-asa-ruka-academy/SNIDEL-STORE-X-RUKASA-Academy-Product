@@ -46,4 +46,8 @@ public interface CatalogApi {
     ProductVariantResponse updateVariant(Long variantId, UpsertVariantRequest request);
 
     ProductImageResponse addProductImage(Long productId, AddProductImageRequest request);
+
+    default Optional<ProductDetailResponse> findPublicProductBySlug(String slug) {
+        return Optional.empty();
+    }
 }

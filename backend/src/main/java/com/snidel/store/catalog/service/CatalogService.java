@@ -111,11 +111,31 @@ public class CatalogService implements CatalogApi {
 
     @Transactional(readOnly = true)
     public ProductDetailResponse getPublicProductBySlug(String slug) {
-        Product product = productRepository.findBySlugAndStatusAndDeletedAtIsNull(slug, CatalogStatus.ACTIVE)
+        return findActivePublicProductBySlug(slug)
                 .orElseThrow(() -> new NotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm."));
-        Category category = categoryRepository.findById(product.getCategoryId())
-                .filter(c -> c.getStatus() == CatalogStatus.ACTIVE)
-                .orElseThrow(() -> new NotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm."));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ProductDetailResponse> findPublicProductBySlug(String slug) {
+        return findActivePublicProductBySlug(slug);
+    }
+
+    private Optional<ProductDetailResponse> findActivePublicProductBySlug(String slug) {
+        if (slug == null || slug.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<Product> productOpt = productRepository.findBySlugAndStatusAndDeletedAtIsNull(slug, CatalogStatus.ACTIVE);
+        if (productOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        Product product = productOpt.get();
+        Optional<Category> categoryOpt = categoryRepository.findById(product.getCategoryId())
+                .filter(c -> c.getStatus() == CatalogStatus.ACTIVE);
+        if (categoryOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        Category category = categoryOpt.get();
 
         List<ProductVariantResponse> variants = variantRepository
                 .findByProductIdAndStatusOrderByIdAsc(product.getId(), CatalogStatus.ACTIVE)
@@ -128,7 +148,7 @@ public class CatalogService implements CatalogApi {
                 .map(ProductImageResponse::from)
                 .toList();
 
-        return ProductDetailResponse.of(product, category, variants, images);
+        return Optional.of(ProductDetailResponse.of(product, category, variants, images));
     }
 
     @Override
