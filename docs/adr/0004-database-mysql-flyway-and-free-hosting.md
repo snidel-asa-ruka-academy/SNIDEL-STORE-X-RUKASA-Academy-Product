@@ -21,3 +21,9 @@ Dự án yêu cầu deploy thật Backend + Database với chi phí **Free trư�
 ## Hệ quả
 - **Tích cực:** Chi phí 0 đồng trong giai đoạn phát triển và kiểm thử; schema được kiểm soát chặt theo phiên bản qua Flyway.
 - **Đánh đổi:** Free-tier BE (đặc biệt Render) sẽ bị sleep sau thời gian không có traffic dẫn đến cold start cao ở request đầu tiên — cần đo đạc minh bạch và ghi nhận vào báo cáo `docs/metrics/`.
+
+## Cập nhật triển khai (2026-12-21)
+- Do Railway Trial sắp hết hạn (1 ngày) và Aiven MySQL free đã ngừng cung cấp, Backend & Database production được chuyển sang combo **$0 không cần thẻ tín dụng**:
+  - **Backend Docker:** Render Free Web Service (`https://snidel-store-api.onrender.com`, Singapore, 512 MB RAM, 750h/tháng) với JVM `-XX:MaxRAMPercentage=52.0 -XX:MaxMetaspaceSize=128m -Xss256k`, Hikari pool `max=5 / min=1 / keepalive=120s`, và `server.forward-headers-strategy=framework`.
+  - **Database:** TiDB Cloud Starter (`snidel-store`, AWS Singapore `ap-southeast-1`, TiDB v8.5.3 MySQL 8 compatible, TLS `sslMode=VERIFY_IDENTITY`, 5 GiB / 50M RUs free). Flyway (`V1`, `V2` seed, `V3`) và Hibernate `ddl-auto: validate` chạy sạch; lưu ý `tidb_enable_check_constraint` mặc định tắt trên cluster Starter.
+  - **Keepalive & Metrics:** UptimeRobot Free ping `GET /actuator/health` định kỳ dưới 15 phút để tránh sleep và thu thập số liệu Uptime ≥ 7 ngày.

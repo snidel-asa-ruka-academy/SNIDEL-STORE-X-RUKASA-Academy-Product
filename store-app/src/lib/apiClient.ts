@@ -104,7 +104,7 @@ export function createApiClient(config: ApiClientConfig = {}, useRuntimeHandlers
     config.baseUrl ??
     process.env.EXPO_PUBLIC_API_BASE_URL ??
     process.env.EXPO_PUBLIC_API_URL ??
-    "https://store-api-production-4dc20049.up.railway.app";
+    "https://snidel-store-api.onrender.com";
   const baseUrl = rawBaseUrl.replace(/\/+$/, "");
   const getToken =
     config.getToken ??

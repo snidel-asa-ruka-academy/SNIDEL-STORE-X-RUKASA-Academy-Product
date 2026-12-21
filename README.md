@@ -9,7 +9,7 @@ Full-stack e-commerce core for the **SNIDEL × ASA & RUKA ("Street × Formal")**
 | Component | Live URL | Repository |
 | --- | --- | --- |
 | **Editorial Landing Page** | https://snidel-asa-ruka.vercel.app | https://github.com/snidel-asa-ruka-academy/SNIDEL-X-ASA-RUKA-Academy-Product |
-| **Backend Store API (Railway)** | https://store-api-production-4dc20049.up.railway.app/actuator/health | `backend/` (this repo) |
+| **Backend Store API (Render + TiDB Cloud)** | https://snidel-store-api.onrender.com/actuator/health | `backend/` (this repo) |
 | **Storefront Web & Mobile** | Expo Universal (`store-app/`) | `store-app/` (this repo) |
 | **Only-Staff Admin Portal** | https://snidel-admin-web.vercel.app/login | https://github.com/snidel-asa-ruka-academy/snidel-admin-web |
 
