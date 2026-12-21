@@ -40,6 +40,7 @@ import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -60,6 +61,7 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
     private final PasswordEncoder passwordEncoder;
     private final JwtEncoder staffJwtEncoder;
     private final StaffJwtProperties staffJwtProperties;
+    private final Clock clock;
 
     @Transactional
     public UserProfileResponse syncUser(Jwt jwt, AuthSyncRequest request) {
@@ -305,7 +307,7 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
             throw new AccountLockedException();
         }
 
-        Instant issuedAt = Instant.now();
+        Instant issuedAt = Instant.now(clock);
         Instant expiresAt = issuedAt.plus(staffJwtProperties.expirationHours(), ChronoUnit.HOURS);
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         JwtClaimsSet claims = JwtClaimsSet.builder()
@@ -322,6 +324,32 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
                 expiresAt,
                 UserProfileResponse.from(user)
         );
+    }
+
+    @Override
+    @Transactional
+    public void changeStaffPassword(String firebaseUid, String currentPassword, String newPassword) {
+        User user = loadActiveUser(firebaseUid);
+
+        if (user.getPasswordHash() == null
+                || currentPassword == null
+                || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new BadRequestException(
+                    "INVALID_CURRENT_PASSWORD",
+                    "Mật khẩu hiện tại không chính xác.",
+                    "currentPassword"
+            );
+        }
+        if (newPassword != null && newPassword.equals(currentPassword)) {
+            throw new BadRequestException(
+                    "PASSWORD_UNCHANGED",
+                    "Mật khẩu mới không được trùng với mật khẩu hiện tại.",
+                    "newPassword"
+            );
+        }
+
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
     }
 
     private User loadActiveUser(String firebaseUid) {

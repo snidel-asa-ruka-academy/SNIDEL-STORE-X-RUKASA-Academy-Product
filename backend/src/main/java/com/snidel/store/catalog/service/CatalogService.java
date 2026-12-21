@@ -36,6 +36,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
@@ -57,6 +58,7 @@ public class CatalogService implements CatalogApi {
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
     private final ProductImageRepository imageRepository;
+    private final Clock clock;
 
     @Transactional(readOnly = true)
     public List<CategoryResponse> listPublicCategories() {
@@ -322,7 +324,7 @@ public class CatalogService implements CatalogApi {
     public void softDeleteProduct(Long productId) {
         Product product = productRepository.findByIdAndDeletedAtIsNull(productId)
                 .orElseThrow(() -> new NotFoundException("PRODUCT_NOT_FOUND", "Không tìm thấy sản phẩm."));
-        product.setDeletedAt(Instant.now());
+        product.setDeletedAt(Instant.now(clock));
         product.setStatus(CatalogStatus.HIDDEN);
         product.setSlug(buildDeletedSlug(product.getSlug(), product.getId()));
         productRepository.save(product);

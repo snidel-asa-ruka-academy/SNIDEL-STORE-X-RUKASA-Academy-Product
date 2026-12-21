@@ -130,7 +130,7 @@ public class PaymentService implements PaymentApi {
                 .currency("VND")
                 .status(PaymentTransactionStatus.SUCCEEDED)
                 .refundReason(reason.trim())
-                .paidAt(Instant.now())
+                .paidAt(Instant.now(clock))
                 .build();
         PaymentTransaction saved = paymentTransactionRepository.saveAndFlush(refundTx);
 
@@ -146,7 +146,7 @@ public class PaymentService implements PaymentApi {
                 saved.getAmount(),
                 newPaymentStatus,
                 saved.getRefundReason(),
-                saved.getCreatedAt() != null ? saved.getCreatedAt() : Instant.now()
+                saved.getCreatedAt() != null ? saved.getCreatedAt() : Instant.now(clock)
         );
     }
 

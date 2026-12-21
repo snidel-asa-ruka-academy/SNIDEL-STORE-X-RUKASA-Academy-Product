@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -43,6 +44,25 @@ public class GlobalExceptionHandler {
                 ex.getField(),
                 request
         );
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ProblemDetail> handleTooManyRequests(
+            TooManyRequestsException ex,
+            HttpServletRequest request
+    ) {
+        ResponseEntity<ProblemDetail> response = buildProblem(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Quá nhiều yêu cầu",
+                ex.getMessage(),
+                ex.getCode(),
+                ex.getField(),
+                request
+        );
+        return ResponseEntity.status(response.getStatusCode())
+                .contentType(PROBLEM_JSON)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(response.getBody());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

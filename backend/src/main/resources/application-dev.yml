@@ -19,3 +19,5 @@ logging:
 app:
   sepay:
     secret-key: ${SEPAY_SECRET_KEY:snidel_sandbox_dev_secret}
+  staff-jwt:
+    secret: ${STAFF_JWT_SECRET:snidel-staff-dev-secret-key-change-in-prod-32bytes!}

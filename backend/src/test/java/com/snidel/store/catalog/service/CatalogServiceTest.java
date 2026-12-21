@@ -23,12 +23,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -52,6 +56,9 @@ class CatalogServiceTest {
     private ProductVariantRepository variantRepository;
     @Mock
     private ProductImageRepository imageRepository;
+
+    @Spy
+    private Clock clock = Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC);
 
     @InjectMocks
     private CatalogService catalogService;
@@ -174,7 +181,7 @@ class CatalogServiceTest {
 
         catalogService.softDeleteProduct(42L);
 
-        assertThat(product.getDeletedAt()).isNotNull();
+        assertThat(product.getDeletedAt()).isEqualTo(Instant.parse("2026-12-21T00:00:00Z"));
         assertThat(product.getStatus()).isEqualTo(CatalogStatus.HIDDEN);
         assertThat(product.getSlug()).isEqualTo("my-item__deleted_42");
         verify(productRepository).save(product);

@@ -4,6 +4,7 @@ import com.snidel.store.catalog.api.CatalogApi;
 import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.identity.controller.StaffAuthController;
 import com.snidel.store.identity.domain.UserRole;
+import com.snidel.store.identity.service.StaffLoginRateLimiter;
 import com.snidel.store.identity.domain.UserStatus;
 import com.snidel.store.identity.dto.response.StaffLoginResponse;
 import com.snidel.store.identity.dto.response.UserProfileResponse;
@@ -64,6 +65,7 @@ class AdminControllersTest {
     @MockitoBean private CatalogApi catalogApi;
     @MockitoBean private OrderApi orderApi;
     @MockitoBean private IdentityApi identityApi;
+    @MockitoBean private StaffLoginRateLimiter staffLoginRateLimiter;
     @MockitoBean private JwtDecoder jwtDecoder;
 
     @Test

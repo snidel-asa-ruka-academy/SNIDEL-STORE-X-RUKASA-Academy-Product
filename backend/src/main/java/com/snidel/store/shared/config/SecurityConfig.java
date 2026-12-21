@@ -1,5 +1,6 @@
 package com.snidel.store.shared.config;
 
+import com.snidel.store.shared.security.LockedAccountFilter;
 import com.snidel.store.shared.security.UserAuthSnapshot;
 import com.snidel.store.shared.security.UserAuthorityProvider;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -37,6 +38,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -63,6 +65,7 @@ public class SecurityConfig {
     private static final String STAFF_HMAC_ALGORITHM = "HmacSHA256";
 
     private final JsonMapper jsonMapper;
+    private final LockedAccountFilter lockedAccountFilter;
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -120,10 +123,12 @@ public class SecurityConfig {
                                 "/api/v1/payments/sepay/webhook",
                                 "/api/v1/staff/auth/login"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasAnyRole("STAFF", "ADMIN")
                         .anyRequest().authenticated()
-                );
+                )
+                .addFilterAfter(lockedAccountFilter, BearerTokenAuthenticationFilter.class);
 
         return http.build();
     }

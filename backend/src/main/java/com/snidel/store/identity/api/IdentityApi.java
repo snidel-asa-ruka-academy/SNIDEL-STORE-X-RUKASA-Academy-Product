@@ -28,4 +28,6 @@ public interface IdentityApi {
     );
 
     StaffLoginResponse staffLogin(String email, String password);
+
+    void changeStaffPassword(String firebaseUid, String currentPassword, String newPassword);
 }

@@ -25,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -33,7 +34,9 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
@@ -59,6 +62,9 @@ class IdentityServiceTest {
     private JwtEncoder staffJwtEncoder;
     @Mock
     private StaffJwtProperties staffJwtProperties;
+
+    @Spy
+    private Clock clock = Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC);
 
     @InjectMocks
     private IdentityService identityService;
@@ -298,11 +304,10 @@ class IdentityServiceTest {
                 .expiresAt(Instant.now().plusSeconds(43200))
                 .build());
 
-        Instant before = Instant.now();
         StaffLoginResponse response = identityService.staffLogin(" Admin@Snidel.VN ", "SnidelAdmin@2026");
 
         assertThat(response.accessToken()).isEqualTo("signed-staff-token");
-        assertThat(response.expiresAt()).isAfterOrEqualTo(before.plus(12, ChronoUnit.HOURS));
+        assertThat(response.expiresAt()).isEqualTo(Instant.parse("2026-12-21T00:00:00Z").plus(12, ChronoUnit.HOURS));
         assertThat(response.user().id()).isEqualTo(2L);
         assertThat(response.user().email()).isEqualTo("admin@snidel.vn");
         assertThat(response.user().role()).isEqualTo(UserRole.ADMIN);
@@ -351,5 +356,61 @@ class IdentityServiceTest {
         assertThatThrownBy(() -> identityService.staffLogin("staff@snidel.vn", "SnidelStaff@2026"))
                 .isInstanceOf(AccountLockedException.class);
         verify(staffJwtEncoder, never()).encode(any());
+    }
+
+    @Test
+    void changeStaffPassword_correctCurrent_savesNewHash() {
+        User staff = buildStaffUser(5L, "local:seed-staff-001", "staff@snidel.vn", UserRole.STAFF, UserStatus.ACTIVE);
+        when(userRepository.findByFirebaseUid("local:seed-staff-001")).thenReturn(Optional.of(staff));
+        when(passwordEncoder.matches("OldPass@2026", "$2a$10$stored-hash")).thenReturn(true);
+        when(passwordEncoder.encode("NewPass@2026")).thenReturn("$2a$10$new-hash");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        identityService.changeStaffPassword("local:seed-staff-001", "OldPass@2026", "NewPass@2026");
+
+        assertThat(staff.getPasswordHash()).isEqualTo("$2a$10$new-hash");
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(userCaptor.capture());
+        assertThat(userCaptor.getValue().getPasswordHash()).isEqualTo("$2a$10$new-hash");
+    }
+
+    @Test
+    void changeStaffPassword_wrongCurrent_throwsInvalidCurrentPassword() {
+        User staff = buildStaffUser(5L, "local:seed-staff-001", "staff@snidel.vn", UserRole.STAFF, UserStatus.ACTIVE);
+        when(userRepository.findByFirebaseUid("local:seed-staff-001")).thenReturn(Optional.of(staff));
+        when(passwordEncoder.matches("WrongPass", "$2a$10$stored-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> identityService.changeStaffPassword("local:seed-staff-001", "WrongPass", "NewPass@2026"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("không chính xác")
+                .extracting(ex -> ((BadRequestException) ex).getCode())
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void changeStaffPassword_sameAsCurrent_throwsPasswordUnchanged() {
+        User staff = buildStaffUser(5L, "local:seed-staff-001", "staff@snidel.vn", UserRole.STAFF, UserStatus.ACTIVE);
+        when(userRepository.findByFirebaseUid("local:seed-staff-001")).thenReturn(Optional.of(staff));
+        when(passwordEncoder.matches("OldPass@2026", "$2a$10$stored-hash")).thenReturn(true);
+
+        assertThatThrownBy(() -> identityService.changeStaffPassword("local:seed-staff-001", "OldPass@2026", "OldPass@2026"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("trùng")
+                .extracting(ex -> ((BadRequestException) ex).getCode())
+                .isEqualTo("PASSWORD_UNCHANGED");
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void changeStaffPassword_noStoredHash_throwsInvalidCurrentPassword() {
+        User firebaseOnly = buildUser(6L, "uid-firebase", "firebase@example.com", UserStatus.ACTIVE);
+        when(userRepository.findByFirebaseUid("uid-firebase")).thenReturn(Optional.of(firebaseOnly));
+
+        assertThatThrownBy(() -> identityService.changeStaffPassword("uid-firebase", "anything", "NewPass@2026"))
+                .isInstanceOf(BadRequestException.class)
+                .extracting(ex -> ((BadRequestException) ex).getCode())
+                .isEqualTo("INVALID_CURRENT_PASSWORD");
+        verify(userRepository, never()).save(any());
     }
 }
