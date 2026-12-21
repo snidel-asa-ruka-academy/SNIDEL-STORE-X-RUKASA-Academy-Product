@@ -115,13 +115,16 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/categories",
                                 "/api/v1/products",
-                                "/api/v1/products/**"
+                                "/api/v1/products/**",
+                                "/api/v1/voice/status"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/orders/guest",
                                 "/api/v1/orders/guest/lookup",
                                 "/api/v1/payments/sepay/webhook",
-                                "/api/v1/staff/auth/login"
+                                "/api/v1/staff/auth/login",
+                                "/api/v1/voice/stylist",
+                                "/api/v1/voice/chat-tts"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
@@ -193,7 +196,7 @@ public class SecurityConfig {
         cfg.setAllowedOrigins(origins);
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
-        cfg.setExposedHeaders(List.of("Retry-After"));
+        cfg.setExposedHeaders(List.of("Retry-After", "X-User-Text", "X-Reply-Text", "X-Voice-STT-Provider"));
         cfg.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cfg);

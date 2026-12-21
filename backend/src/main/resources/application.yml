@@ -67,3 +67,20 @@ app:
     checkout-url: ${SEPAY_CHECKOUT_URL:https://pay-sandbox.sepay.vn/v1/checkout/init}
     webhook-tolerance-seconds: ${SEPAY_WEBHOOK_TOLERANCE_SECONDS:300}
     checkout-ttl-minutes: ${SEPAY_CHECKOUT_TTL_MINUTES:30}
+  voice:
+    enabled: ${VOICE_ENABLED:true}
+    stt:
+      deepgram-api-key: ${DEEPGRAM_API_KEY:}
+      deepgram-url: ${DEEPGRAM_URL:https://api.deepgram.com/v1/listen}
+      cloudflare-account-id: ${CLOUDFLARE_ACCOUNT_ID:}
+      cloudflare-api-token: ${CLOUDFLARE_API_TOKEN:}
+      cloudflare-base-url: ${CLOUDFLARE_BASE_URL:https://api.cloudflare.com/client/v4}
+    llm:
+      gemini-api-key: ${GEMINI_API_KEY:}
+      model: ${VOICE_LLM_MODEL:gemini-2.5-flash-lite}
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+    tts:
+      eleven-labs-api-key: ${ELEVENLABS_API_KEY:}
+      voice-id: ${ELEVENLABS_VOICE_ID:EXAVITQu4vr4xnSDxMaL}
+      model-id: ${ELEVENLABS_MODEL_ID:eleven_flash_v2_5}
+      base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io/v1}
