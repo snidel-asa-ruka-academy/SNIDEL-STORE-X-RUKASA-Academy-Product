@@ -109,8 +109,12 @@ describe("createApiClient", () => {
 
     const profile = await client.get<{ id: number; role: string }>("/api/v1/me");
     expect(profile).toEqual({ id: 1, role: "CUSTOMER" });
-    expect(getToken).toHaveBeenCalledWith(true);
+    expect(getToken).toHaveBeenCalledTimes(2);
+    expect(getToken).toHaveBeenNthCalledWith(1, false);
+    expect(getToken).toHaveBeenNthCalledWith(2, true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, retryInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect((retryInit.headers as Headers).get("Authorization")).toBe("Bearer fresh-token");
     expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
