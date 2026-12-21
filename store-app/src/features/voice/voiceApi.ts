@@ -1,7 +1,7 @@
 import { ApiError, type ProblemDetail } from "@/types/problemDetail";
 import { Platform } from "react-native";
 import { File } from "expo-file-system";
-import type { VoiceHistoryMessage, VoiceStatusResponse, VoiceTurnResult } from "./types";
+import type { VoiceAction, VoiceHistoryMessage, VoiceProductCard, VoiceStatusResponse, VoiceTurnResult } from "./types";
 
 const baseUrl = (
   process.env.EXPO_PUBLIC_API_BASE_URL ??
@@ -75,16 +75,40 @@ async function readVoiceTurn(response: Response): Promise<VoiceTurnResult> {
   const userText = decodeVoiceHeader(response.headers.get("X-User-Text"));
   const replyText = decodeVoiceHeader(response.headers.get("X-Reply-Text"));
   const sttProvider = decodeVoiceHeader(response.headers.get("X-Voice-STT-Provider")) || undefined;
+  const products = parseVoiceProducts(response.headers.get("X-Voice-Products"));
+  const action = parseVoiceAction(response.headers.get("X-Voice-Action"));
   if (Platform.OS !== "web") {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    return { audioBytes: bytes, userText, replyText, sttProvider };
+    return { audioBytes: bytes, userText, replyText, sttProvider, products, action };
   }
   return {
     audioBlob: await response.blob(),
     userText,
     replyText,
     sttProvider,
+    products,
+    action,
   };
+}
+
+function parseJsonHeader(raw: string | null): unknown {
+  if (!raw) return undefined;
+  try { return JSON.parse(decodeVoiceHeader(raw)); } catch { return undefined; }
+}
+export function parseVoiceProducts(raw: string | null): VoiceProductCard[] | undefined {
+  const parsed = parseJsonHeader(raw);
+  if (!Array.isArray(parsed)) return undefined;
+  const valid = parsed.filter((p): p is VoiceProductCard => typeof p === "object" && p !== null && Number.isFinite(p.id) && typeof p.name === "string" && !!p.name && typeof p.slug === "string" && !!p.slug && Number.isFinite(p.basePrice) && typeof p.inStock === "boolean");
+  return valid.length ? valid : undefined;
+}
+export function parseVoiceAction(raw: string | null): VoiceAction | undefined {
+  const a = parseJsonHeader(raw);
+  if (typeof a !== "object" || a === null) return undefined;
+  const v = a as Record<string, unknown>;
+  if (typeof v.slug !== "string" || !v.slug || typeof v.productName !== "string" || !v.productName) return undefined;
+  if (v.type === "OPEN_PRODUCT") return { type: "OPEN_PRODUCT", slug: v.slug, productName: v.productName };
+  if (v.type !== "ADD_TO_CART" || !Number.isFinite(v.productId) || !Number.isFinite(v.variantId) || typeof v.sku !== "string" || typeof v.colorName !== "string" || typeof v.size !== "string" || !Number.isFinite(v.unitPrice) || !Number.isFinite(v.quantity) || !Number.isFinite(v.availableStock)) return undefined;
+  return v as unknown as VoiceAction;
 }
 
 export async function getVoiceStatus(signal?: AbortSignal): Promise<VoiceStatusResponse> {

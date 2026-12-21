@@ -1,9 +1,16 @@
 import React, { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image } from "expo-image";
+import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Mic, Send, Square, Volume2 } from "lucide-react-native";
 import { TopBar } from "@/components/ui/TopBar";
 import { useVoiceStylist } from "@/features/voice";
+import { useAuthStore } from "@/features/auth";
+import { useAddCartItemMutation, useGuestCartStore } from "@/features/cart";
+import { resolveProductImageSource } from "@/features/catalog";
+import { formatVnd } from "@/lib/format";
+import { isApiError } from "@/types/problemDetail";
 import { colors, fontFamilies, radii, spacing } from "@/theme";
 
 const suggestions = [
@@ -13,9 +20,25 @@ const suggestions = [
 ];
 
 export default function VoiceStylistScreen() {
+  const router = useRouter();
+  const profile = useAuthStore((s) => s.profile);
+  const addCartItemMutation = useAddCartItemMutation();
+  const addGuestItem = useGuestCartStore((s) => s.addItem);
   const [text, setText] = useState("");
   const [edition, setEdition] = useState<string | undefined>(undefined);
-  const voice = useVoiceStylist(edition);
+  const voice = useVoiceStylist(edition, {
+    onOpenProduct: (slug) => router.push({ pathname: "/product/[slug]", params: { slug } }),
+    onAddToCart: async (action) => {
+      const message = `Đã thêm ${action.productName} (${action.colorName} · ${action.size} ×${action.quantity}) vào giỏ hàng.`;
+      if (profile) {
+        try { await addCartItemMutation.mutateAsync({ variantId: action.variantId, quantity: action.quantity }); return { ok: true, message }; }
+        catch (err) { return { ok: false, message: isApiError(err) ? err.detail : "Không thể thêm vào giỏ hàng. Bạn có thể mở trang sản phẩm để chọn lại." }; }
+      }
+      const imageUrl = action.imageUrl && !action.imageUrl.startsWith("https://snidel.com/assets/") ? action.imageUrl : null;
+      addGuestItem({ variantId: action.variantId, productId: action.productId, productName: action.productName, productSlug: action.slug, sku: action.sku, colorName: action.colorName, colorHex: action.colorHex ?? null, size: action.size, imageUrl, unitPrice: action.unitPrice, quantity: action.quantity, availableStock: action.availableStock });
+      return { ok: true, message };
+    },
+  });
   const busy = voice.state === "processing" || voice.state === "speaking";
   const statusLabel = voice.state === "recording" ? "Đang nghe…" : voice.state === "processing" ? "Đang suy nghĩ…" : voice.state === "speaking" ? "Đang trả lời…" : "";
   const configured = voice.status?.enabled && voice.status.sttConfigured && voice.status.llmConfigured && voice.status.ttsConfigured;
@@ -62,8 +85,15 @@ export default function VoiceStylistScreen() {
                 <Text style={[styles.messageLabel, message.role === "user" && styles.userMessageLabel]}>{message.role === "user" ? "BẠN" : "STYLIST"}</Text>
                 <Text style={[styles.messageText, message.role === "user" && styles.userMessageText]}>{message.content}</Text>
                 {message.sttProvider && <Text style={[styles.provider, message.role === "user" && styles.userProvider]}>Nhận diện: {message.sttProvider}</Text>}
+                {message.role === "assistant" && !!message.products?.length && <View style={styles.productList}>{message.products.map((p) => <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`Xem ${p.name}`} onPress={() => { voice.stopAll(); router.push({ pathname: "/product/[slug]", params: { slug: p.slug } }); }} style={styles.productCard}>
+                  <Image source={resolveProductImageSource(p.slug, p.primaryImageUrl)} style={styles.productImage} contentFit="cover" cachePolicy="memory-disk" />
+                  <View style={styles.productInfo}><Text numberOfLines={2} style={styles.productName}>{p.name}</Text><Text style={styles.productPrice}>{formatVnd(p.basePrice)}</Text><Text style={styles.productMeta}>{p.editionCode ? `${p.editionCode} · ` : ""}{p.inStock ? "Còn hàng" : "Hết hàng"}</Text></View>
+                  <Text style={styles.productLink}>Xem ›</Text>
+                </Pressable>)}</View>}
               </View>
             ))}
+            {voice.pendingOpenAction && <View style={styles.actionBanner}><Text style={styles.actionText}>{`Sắp mở ${voice.pendingOpenAction.productName} sau khi đọc xong…`}</Text><View style={styles.bannerActions}><Pressable accessibilityRole="button" onPress={voice.confirmPendingActionNow} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Mở ngay</Text></Pressable><Pressable accessibilityRole="button" onPress={voice.cancelPendingAction} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Hủy</Text></Pressable></View></View>}
+            {voice.actionFeedback && <View style={[styles.actionBanner, voice.actionFeedback.kind === "error" && styles.feedbackError]}><Text style={[styles.actionText, voice.actionFeedback.kind === "error" && styles.errorText]}>{voice.actionFeedback.text}</Text><View style={styles.bannerActions}>{voice.actionFeedback.canViewCart && <Pressable accessibilityRole="button" onPress={() => { voice.stopAll(); router.push("/(tabs)/cart"); }} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Xem giỏ hàng</Text></Pressable>}{voice.actionFeedback.slug && <Pressable accessibilityRole="button" onPress={() => { voice.stopAll(); router.push({ pathname: "/product/[slug]", params: { slug: voice.actionFeedback!.slug! } }); }} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Xem sản phẩm</Text></Pressable>}<Pressable accessibilityRole="button" onPress={voice.dismissActionFeedback} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Đóng</Text></Pressable></View></View>}
             {statusLabel ? <View style={styles.liveStatus}><ActivityIndicator size="small" color={colors.mocha} /><Text style={styles.bodyText}>{statusLabel}</Text></View> : null}
             {voice.error ? <View style={styles.errorBox}><Text style={styles.errorText}>{voice.error}</Text></View> : null}
           </ScrollView>
@@ -118,6 +148,20 @@ const styles = StyleSheet.create({
   message: { maxWidth: "86%", padding: spacing.md, borderRadius: radii.lg, gap: 5 },
   userMessage: { alignSelf: "flex-end", backgroundColor: colors.charcoal, borderBottomRightRadius: radii.sm },
   assistantMessage: { alignSelf: "flex-start", backgroundColor: colors.surface, borderBottomLeftRadius: radii.sm },
+  productList: { gap: spacing.xs, marginTop: spacing.sm },
+  productCard: { minHeight: 86, flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.xs, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, backgroundColor: colors.background },
+  productImage: { width: 56, height: 70, borderRadius: radii.sm, backgroundColor: colors.greige },
+  productInfo: { flex: 1, gap: 2 },
+  productName: { color: colors.charcoal, fontFamily: fontFamilies.sansMedium, fontSize: 12, lineHeight: 16 },
+  productPrice: { color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 12 },
+  productMeta: { color: colors.textSecondary, fontFamily: fontFamilies.sansRegular, fontSize: 10 },
+  productLink: { minHeight: 44, textAlignVertical: "center", paddingHorizontal: spacing.xs, color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 11 },
+  actionBanner: { padding: spacing.sm, gap: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md },
+  feedbackError: { borderColor: colors.error },
+  actionText: { color: colors.charcoal, fontFamily: fontFamilies.sansMedium, fontSize: 12 },
+  bannerActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  bannerButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm, borderRadius: radii.pill, backgroundColor: colors.ivory },
+  bannerButtonText: { color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 11 },
   messageLabel: { color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 9, letterSpacing: 1.1 },
   userMessageLabel: { color: colors.blush },
   messageText: { color: colors.textPrimary, fontFamily: fontFamilies.sansRegular, fontSize: 14, lineHeight: 21 },
