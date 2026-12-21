@@ -1,4 +1,13 @@
+server:
+  forward-headers-strategy: framework
+
 spring:
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:5}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+      max-lifetime: 600000
+      keepalive-time: 120000
   jpa:
     hibernate:
       ddl-auto: validate
