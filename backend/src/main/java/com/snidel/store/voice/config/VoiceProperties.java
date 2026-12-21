@@ -1,6 +1,7 @@
 package com.snidel.store.voice.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 @ConfigurationProperties(prefix = "app.voice")
 public record VoiceProperties(
@@ -55,6 +56,7 @@ public record VoiceProperties(
             String deepgramUrl,
             String cloudflareBaseUrl
     ) {
+        @ConstructorBinding
         public Stt {
             deepgramApiKey = nullToEmpty(deepgramApiKey);
             cloudflareAccountId = nullToEmpty(cloudflareAccountId);
@@ -92,6 +94,7 @@ public record VoiceProperties(
             String model,
             String baseUrl
     ) {
+        @ConstructorBinding
         public Llm {
             geminiApiKey = nullToEmpty(geminiApiKey);
             model = orDefault(model, "gemini-2.5-flash-lite");
@@ -109,6 +112,7 @@ public record VoiceProperties(
             String modelId,
             String baseUrl
     ) {
+        @ConstructorBinding
         public Tts {
             elevenLabsApiKey = nullToEmpty(elevenLabsApiKey);
             voiceId = orDefault(voiceId, "EXAVITQu4vr4xnSDxMaL");
