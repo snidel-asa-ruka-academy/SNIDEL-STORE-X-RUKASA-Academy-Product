@@ -230,7 +230,7 @@ public class GeminiLlmClient {
 
         Map<String, Object> generationConfig = new LinkedHashMap<>();
         generationConfig.put("maxOutputTokens", MAX_OUTPUT_TOKENS);
-        generationConfig.put("temperature", 0.4);
+        generationConfig.put("temperature", 0.3);
         generationConfig.put("responseMimeType", "application/json");
         generationConfig.put("responseSchema", buildResponseSchema());
         body.put("generationConfig", generationConfig);
@@ -240,25 +240,36 @@ public class GeminiLlmClient {
     static Map<String, Object> buildResponseSchema() {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "OBJECT");
-        schema.put("required", List.of("reply"));
+        List<String> fields = List.of(
+                "actionType", "actionSlug", "actionVariantId", "actionColor",
+                "actionSize", "actionQuantity", "recommendedSlugs", "reply"
+        );
+        schema.put("required", fields);
+        schema.put("propertyOrdering", fields);
 
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put("reply", typeProperty("STRING"));
+        properties.put("actionType", describedProperty(typeProperty("STRING"),
+                "Đặt OPEN_PRODUCT khi khách đồng ý mở/xem sản phẩm cụ thể hoặc muốn mua nhưng chưa nêu rõ màu và size; đặt ADD_TO_CART khi khách đồng ý mua/thêm giỏ hàng và nêu rõ màu+size (hoặc sản phẩm chỉ có 1 biến thể còn hàng); đặt NONE khi chỉ hỏi tư vấn."));
+        properties.put("actionSlug", describedProperty(nullableStringProperty(),
+                "Slug chính xác của sản phẩm trong danh sách khi actionType khác NONE, ngược lại null."));
+        properties.put("actionVariantId", describedProperty(nullableIntegerProperty(),
+                "ID biến thể chính xác trong danh sách khi actionType là ADD_TO_CART, ngược lại null."));
+        properties.put("actionColor", describedProperty(nullableStringProperty(),
+                "Tên màu biến thể khi actionType là ADD_TO_CART, ngược lại null."));
+        properties.put("actionSize", describedProperty(nullableStringProperty(),
+                "Size biến thể khi actionType là ADD_TO_CART, ngược lại null."));
+        properties.put("actionQuantity", describedProperty(nullableIntegerProperty(),
+                "Số lượng >= 1 khi actionType là ADD_TO_CART, ngược lại null."));
         Map<String, Object> recommendedSlugs = new LinkedHashMap<>();
         recommendedSlugs.put("type", "ARRAY");
         recommendedSlugs.put("items", typeProperty("STRING"));
-        properties.put("recommendedSlugs", recommendedSlugs);
-
-        Map<String, Object> actionType = new LinkedHashMap<>();
-        actionType.put("type", "STRING");
+        properties.put("recommendedSlugs", describedProperty(recommendedSlugs,
+                "0 đến 3 slug sản phẩm chính xác được nhắc tới hoặc gợi ý trong câu trả lời."));
+        properties.put("reply", describedProperty(typeProperty("STRING"),
+                "Câu trả lời tiếng Việt có dấu tự nhiên, tối đa 2-3 câu, dưới 60 từ, không Markdown, không emoji, không đọc slug hay ID."));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> actionType = (Map<String, Object>) properties.get("actionType");
         actionType.put("enum", List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART"));
-        properties.put("actionType", actionType);
-
-        properties.put("actionSlug", nullableStringProperty());
-        properties.put("actionVariantId", nullableIntegerProperty());
-        properties.put("actionColor", nullableStringProperty());
-        properties.put("actionSize", nullableStringProperty());
-        properties.put("actionQuantity", nullableIntegerProperty());
 
         schema.put("properties", properties);
         return schema;
@@ -267,6 +278,11 @@ public class GeminiLlmClient {
     private static Map<String, Object> typeProperty(String type) {
         Map<String, Object> property = new LinkedHashMap<>();
         property.put("type", type);
+        return property;
+    }
+
+    private static Map<String, Object> describedProperty(Map<String, Object> property, String description) {
+        property.put("description", description);
         return property;
     }
 
@@ -318,7 +334,7 @@ public class GeminiLlmClient {
                 + "Chỉ xưng là trợ lý tư vấn của cửa hàng. "
                 + "Bạn phải trả về JSON đúng schema với các trường reply, recommendedSlugs, actionType, actionSlug, "
                 + "actionVariantId, actionColor, actionSize, actionQuantity. "
-                + "Trường reply: văn nói tự nhiên tiếng Việt, 2-3 câu, dưới 60 từ, không Markdown, không emoji, "
+                + "Trường reply: văn nói tự nhiên, tiếng Việt có dấu tự nhiên, 2-3 câu, dưới 60 từ, không Markdown, không emoji, "
                 + "không bao giờ đọc slug hay mã ID thành tiếng. "
                 + "Trường recommendedSlugs: 0-3 slug chính xác từ danh sách sản phẩm cho các sản phẩm được nhắc tới hoặc gợi ý. "
                 + "Đặt actionType là OPEN_PRODUCT kèm actionSlug chỉ khi khách đồng ý rõ hoặc yêu cầu mở/xem một sản phẩm cụ thể, "

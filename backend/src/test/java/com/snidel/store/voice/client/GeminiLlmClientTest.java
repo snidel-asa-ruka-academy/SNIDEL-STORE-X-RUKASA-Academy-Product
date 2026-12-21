@@ -86,9 +86,22 @@ class GeminiLlmClientTest {
         assertThat(schema.get("type")).isEqualTo("OBJECT");
         @SuppressWarnings("unchecked")
         Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
+        List<String> fields = List.of(
+                "actionType", "actionSlug", "actionVariantId", "actionColor",
+                "actionSize", "actionQuantity", "recommendedSlugs", "reply");
+        assertThat(schema.get("required")).isEqualTo(fields);
+        assertThat(schema.get("propertyOrdering")).isEqualTo(fields);
+        assertThat(((List<?>) schema.get("propertyOrdering")).indexOf("actionType"))
+                .isLessThan(((List<?>) schema.get("propertyOrdering")).indexOf("reply"));
         assertThat(properties.keySet()).contains(
                 "reply", "recommendedSlugs", "actionType", "actionSlug",
                 "actionVariantId", "actionColor", "actionSize", "actionQuantity");
+        properties.values().forEach(property -> {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> propertySchema = (Map<String, Object>) property;
+            assertThat(propertySchema.get("description")).isInstanceOf(String.class);
+            assertThat((String) propertySchema.get("description")).isNotBlank();
+        });
         @SuppressWarnings("unchecked")
         Map<String, Object> actionType = (Map<String, Object>) properties.get("actionType");
         assertThat(actionType.get("enum")).isEqualTo(List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART"));
