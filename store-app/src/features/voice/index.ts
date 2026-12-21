@@ -1,3 +1,3 @@
 export * from "./types";
 export * from "./voiceApi";
-export { useVoiceStylist } from "./useVoiceStylist";
+export { useVoiceStylist, type UseVoiceStylistOptions } from "./useVoiceStylist";

@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import { AudioModule, createAudioPlayer, RecordingPresets, setAudioModeAsync, type AudioPlayer, type AudioRecorder } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { ApiError } from "@/types/problemDetail";
-import type { VoiceHistoryMessage, VoiceMessage, VoiceStatusResponse, VoiceStylistState } from "./types";
+import type { VoiceAddToCartAction, VoiceActionFeedback, VoiceHistoryMessage, VoiceMessage, VoiceOpenProductAction, VoiceStatusResponse, VoiceStylistState } from "./types";
 import { getVoiceStatus, sendVoiceAudio, sendVoiceAudioFile, sendVoiceText, trimVoiceHistory } from "./voiceApi";
 
 interface SpeechRecognitionResultLike { [index: number]: { transcript: string }; }
@@ -23,13 +23,22 @@ interface SpeechWindow extends Window {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 }
 
-export function useVoiceStylist(editionCode?: string) {
+export interface UseVoiceStylistOptions { onOpenProduct?: (slug: string) => void; onAddToCart?: (action: VoiceAddToCartAction) => Promise<{ ok: boolean; message: string }>; }
+export function useVoiceStylist(editionCode?: string, options?: UseVoiceStylistOptions) {
   const [status, setStatus] = useState<VoiceStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [state, setState] = useState<VoiceStylistState>("idle");
   const [messages, setMessages] = useState<VoiceMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [pendingOpenAction, setPendingOpenAction] = useState<VoiceOpenProductAction | null>(null);
+  const pendingOpenActionRef = useRef<VoiceOpenProductAction | null>(null);
+  const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<VoiceActionFeedback | null>(null);
+  const onOpenProductRef = useRef(options?.onOpenProduct);
+  const onAddToCartRef = useRef(options?.onAddToCart);
+  onOpenProductRef.current = options?.onOpenProduct;
+  onAddToCartRef.current = options?.onAddToCart;
   const abortRef = useRef<AbortController | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const nativeRecorderRef = useRef<AudioRecorder | null>(null);
@@ -62,7 +71,7 @@ export function useVoiceStylist(editionCode?: string) {
 
   useEffect(() => { void loadStatus(); }, [loadStatus]);
 
-  const stopAll = useCallback(() => {
+  const cleanupMedia = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     if (audioRef.current) {
@@ -111,16 +120,26 @@ export function useVoiceStylist(editionCode?: string) {
     setState((current) => current === "idle" ? current : "idle");
   }, []);
 
+  const cancelPendingAction = useCallback(() => { if (openTimerRef.current) clearTimeout(openTimerRef.current); openTimerRef.current = null; pendingOpenActionRef.current = null; setPendingOpenAction(null); }, []);
+  const stopAll = useCallback(() => { cleanupMedia(); cancelPendingAction(); }, [cleanupMedia, cancelPendingAction]);
+  const confirmPendingActionNow = useCallback(() => { const action = pendingOpenActionRef.current; stopAll(); if (action) onOpenProductRef.current?.(action.slug); }, [stopAll]);
+  const dismissActionFeedback = useCallback(() => setActionFeedback(null), []);
   useEffect(() => () => stopAll(), [stopAll]);
 
   const playTurn = useCallback(async (result: Awaited<ReturnType<typeof sendVoiceText>>) => {
+    setActionFeedback(null);
+    cancelPendingAction();
     setMessages((current) => [
       ...current,
       { id: `${Date.now()}-user`, role: "user", content: result.userText, sttProvider: result.sttProvider, createdAt: new Date().toISOString() },
-      { id: `${Date.now()}-assistant`, role: "assistant", content: result.replyText, createdAt: new Date().toISOString() },
+      { id: `${Date.now()}-assistant`, role: "assistant", content: result.replyText, products: result.products, action: result.action, createdAt: new Date().toISOString() },
     ]);
+    if (result.action?.type === "ADD_TO_CART" && onAddToCartRef.current) { const action = result.action; void onAddToCartRef.current(action).then((res) => setActionFeedback({ kind: res.ok ? "success" : "error", text: res.message, slug: action.slug, canViewCart: res.ok })).catch(() => setActionFeedback({ kind: "error", text: "Không thể thêm vào giỏ hàng.", slug: action.slug })); }
+    if (result.action?.type === "OPEN_PRODUCT") { pendingOpenActionRef.current = result.action; setPendingOpenAction(result.action); }
+    const completePlaybackAndTriggerPendingOpen = () => { cleanupMedia(); const pending = pendingOpenActionRef.current; cancelPendingAction(); if (pending) onOpenProductRef.current?.(pending.slug); };
+    const scheduleFallbackOpen = () => { if (openTimerRef.current) clearTimeout(openTimerRef.current); openTimerRef.current = setTimeout(() => { const pending = pendingOpenActionRef.current; pendingOpenActionRef.current = null; openTimerRef.current = null; setPendingOpenAction(null); if (pending) onOpenProductRef.current?.(pending.slug); }, 1500); };
     if (Platform.OS !== "web") {
-      if (!result.audioBytes?.length) { setState("idle"); return; }
+      if (!result.audioBytes?.length) { setState("idle"); if (result.action?.type === "OPEN_PRODUCT") scheduleFallbackOpen(); return; }
       try {
         await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
         const file = new File(Paths.cache, `voice-reply-${Date.now()}.mp3`);
@@ -130,23 +149,26 @@ export function useVoiceStylist(editionCode?: string) {
         nativePlayerRef.current = player;
         nativePlayerSubscriptionRef.current = player.addListener("playbackStatusUpdate", (playbackStatus) => {
           if ("error" in playbackStatus && typeof playbackStatus.error === "string" && playbackStatus.error) {
-            stopAll();
+            cleanupMedia();
             setError("Không phát được phần trả lời âm thanh. Bạn vẫn có thể đọc nội dung bên trên.");
+            scheduleFallbackOpen();
             return;
           }
-          if (playbackStatus.didJustFinish) stopAll();
+          if (playbackStatus.didJustFinish) completePlaybackAndTriggerPendingOpen();
         });
         setState("speaking");
         player.play();
       } catch (caught) {
         if (__DEV__) console.warn("[voice] native playback error:", caught);
-        stopAll();
+        cleanupMedia();
         setError("Không phát được phần trả lời âm thanh. Bạn vẫn có thể đọc nội dung bên trên.");
+        scheduleFallbackOpen();
       }
       return;
     }
     if (!result.audioBlob || result.audioBlob.size === 0) {
       setState("idle");
+      if (result.action?.type === "OPEN_PRODUCT") scheduleFallbackOpen();
       return;
     }
     try {
@@ -155,14 +177,15 @@ export function useVoiceStylist(editionCode?: string) {
       const audio = new Audio(url);
       audioRef.current = audio;
       setState("speaking");
-      audio.onended = () => { stopAll(); };
-      audio.onerror = () => { stopAll(); setError("Không phát được phần trả lời âm thanh."); };
+      audio.onended = () => { completePlaybackAndTriggerPendingOpen(); };
+      audio.onerror = () => { cleanupMedia(); setError("Không phát được phần trả lời âm thanh."); scheduleFallbackOpen(); };
       await audio.play();
     } catch {
-      stopAll();
+      cleanupMedia();
       setError("Không phát được phần trả lời âm thanh. Bạn vẫn có thể đọc nội dung bên trên.");
+      scheduleFallbackOpen();
     }
-  }, [stopAll]);
+  }, [cancelPendingAction, cleanupMedia]);
 
   const submitText = useCallback(async (text: string) => {
     const cleanText = text.trim();
@@ -356,5 +379,5 @@ export function useVoiceStylist(editionCode?: string) {
     }
   }, [editionCode, messages, playTurn]);
 
-  return { status, loadingStatus, statusError, state, messages, error, setError, loadStatus, startRecording, stopAndSendRecording, startSpeechFallback, submitText, stopAll };
+  return { status, loadingStatus, statusError, state, messages, error, setError, loadStatus, startRecording, stopAndSendRecording, startSpeechFallback, submitText, stopAll, pendingOpenAction, actionFeedback, dismissActionFeedback, cancelPendingAction, confirmPendingActionNow };
 }

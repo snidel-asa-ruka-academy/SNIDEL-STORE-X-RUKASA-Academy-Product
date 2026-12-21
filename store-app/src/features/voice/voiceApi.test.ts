@@ -45,6 +45,21 @@ describe("voiceApi helpers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("decodes URL encoded product cards and both voice actions", async () => {
+    const products = encodeURIComponent(JSON.stringify([{ id: 7, name: "Áo len mùa đông", slug: "ao-len", editionCode: "1023", basePrice: 890000, primaryImageUrl: "https://img.test/a.jpg", inStock: true }]));
+    const open = encodeURIComponent(JSON.stringify({ type: "OPEN_PRODUCT", slug: "ao-len", productName: "Áo len mùa đông" }));
+    const add = encodeURIComponent(JSON.stringify({ type: "ADD_TO_CART", slug: "ao-len", productId: 7, productName: "Áo len mùa đông", variantId: 9, sku: "A-RED-S", colorName: "Đỏ", colorHex: "#aa0000", size: "S", imageUrl: null, unitPrice: 890000, quantity: 1, availableStock: 3 }));
+    jest.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(new Blob(["audio"]), { status: 200, headers: { "X-Voice-Products": products, "X-Voice-Action": open } }));
+    await expect(sendVoiceText({ text: "áo len", history: [] })).resolves.toMatchObject({ products: [{ name: "Áo len mùa đông" }], action: { type: "OPEN_PRODUCT", productName: "Áo len mùa đông" } });
+    jest.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(new Blob(["audio"]), { status: 200, headers: { "X-Voice-Action": add } }));
+    await expect(sendVoiceText({ text: "thêm", history: [] })).resolves.toMatchObject({ action: { type: "ADD_TO_CART", variantId: 9, colorName: "Đỏ" } });
+  });
+
+  it("ignores malformed and invalid voice action headers", async () => {
+    jest.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new Blob(["audio"]), { status: 200, headers: { "X-Voice-Products": "%7Bbad", "X-Voice-Action": encodeURIComponent(JSON.stringify({ type: "ADD_TO_CART", slug: "x", productName: "X" })) } }));
+    await expect(sendVoiceText({ text: "test", history: [] })).resolves.toMatchObject({ products: undefined, action: undefined });
+  });
+
   it("maps 429 retry details and 503 configuration errors to ApiError", async () => {
     jest.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(JSON.stringify({ status: 429, title: "Quá nhiều yêu cầu", detail: "Thử lại sau", code: "RATE_LIMITED", retryAfterSeconds: 12 }), {
       status: 429, headers: { "content-type": "application/problem+json", "Retry-After": "12" },
