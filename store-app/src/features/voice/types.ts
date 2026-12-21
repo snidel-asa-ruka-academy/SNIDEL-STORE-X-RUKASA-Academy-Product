@@ -27,7 +27,7 @@ export interface VoiceStatusResponse {
 export type VoiceStylistState = "idle" | "recording" | "processing" | "speaking" | "error";
 
 export interface VoiceTurnResult {
-  audioBlob: Blob;
+  audioBlob?: Blob;
   audioBytes?: Uint8Array;
   userText: string;
   replyText: string;

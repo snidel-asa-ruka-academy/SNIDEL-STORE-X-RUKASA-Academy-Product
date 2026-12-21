@@ -1,5 +1,6 @@
 import { ApiError, type ProblemDetail } from "@/types/problemDetail";
 import { Platform } from "react-native";
+import { File } from "expo-file-system";
 import type { VoiceHistoryMessage, VoiceStatusResponse, VoiceTurnResult } from "./types";
 
 const baseUrl = (
@@ -76,7 +77,7 @@ async function readVoiceTurn(response: Response): Promise<VoiceTurnResult> {
   const sttProvider = decodeVoiceHeader(response.headers.get("X-Voice-STT-Provider")) || undefined;
   if (Platform.OS !== "web") {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    return { audioBlob: new Blob([]), audioBytes: bytes, userText, replyText, sttProvider };
+    return { audioBytes: bytes, userText, replyText, sttProvider };
   }
   return {
     audioBlob: await response.blob(),
@@ -107,7 +108,11 @@ export async function sendVoiceAudio({
   return readVoiceTurn(response);
 }
 
-export interface VoiceNativeFilePart { uri: string; name: string; type: string; }
+export interface VoiceNativeFilePart {
+  name: string;
+  type: string;
+  bytes: () => Promise<Uint8Array>;
+}
 
 export async function sendVoiceAudioFile({
   uri,
@@ -118,7 +123,13 @@ export async function sendVoiceAudioFile({
   signal,
 }: VoiceRequestOptions & { uri: string; fileName?: string; mimeType?: string }): Promise<VoiceTurnResult> {
   const form = new FormData();
-  form.append("audio", { uri, name: fileName, type: mimeType } as VoiceNativeFilePart as unknown as Blob);
+  const audioFile = new File(uri);
+  const filePart: VoiceNativeFilePart = {
+    name: fileName || audioFile.name || "voice.m4a",
+    type: mimeType || audioFile.type || "audio/mp4",
+    bytes: () => audioFile.bytes(),
+  };
+  form.append("audio", filePart as unknown as Blob);
   form.append("history", JSON.stringify(trimVoiceHistory(history)));
   if (editionCode) form.append("editionCode", editionCode);
   const response = await fetch(`${baseUrl}/api/v1/voice/stylist`, { method: "POST", body: form, signal });

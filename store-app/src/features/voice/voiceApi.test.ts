@@ -1,6 +1,15 @@
 import { decodeVoiceHeader, getVoiceStatus, sendVoiceAudio, sendVoiceAudioFile, sendVoiceText, trimVoiceHistory } from "./voiceApi";
 import { Platform } from "react-native";
 
+jest.mock("expo-file-system", () => ({
+  File: jest.fn().mockImplementation((uri: string) => ({
+    uri,
+    name: "voice.m4a",
+    type: "audio/mp4",
+    bytes: jest.fn().mockResolvedValue(new Uint8Array([8, 9, 10])),
+  })),
+}));
+
 describe("voiceApi helpers", () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -56,7 +65,11 @@ describe("voiceApi helpers", () => {
     expect(url).toContain("/api/v1/voice/stylist");
     expect(init.method).toBe("POST");
     expect(init.body).toBeInstanceOf(FormData);
-    expect(append.mock.calls.find(([name]) => name === "audio")?.[1]).toMatchObject({ uri: "file:///voice.m4a", name: "voice.m4a", type: "audio/mp4" });
+    const audioPart = append.mock.calls.find(([name]) => name === "audio")?.[1] as unknown as { name: string; type: string; bytes?: () => Promise<Uint8Array>; uri?: string };
+    expect(audioPart).toMatchObject({ name: "voice.m4a", type: "audio/mp4" });
+    expect(audioPart).not.toHaveProperty("uri");
+    expect("bytes" in audioPart && typeof audioPart.bytes).toBe("function");
+    await expect(audioPart.bytes?.()).resolves.toEqual(new Uint8Array([8, 9, 10]));
   });
 
   it("reads native response bytes without blob conversion", async () => {
@@ -68,6 +81,7 @@ describe("voiceApi helpers", () => {
       jest.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer, blob } as unknown as Response);
       const result = await sendVoiceText({ text: "test", history: [] });
       expect(result.audioBytes).toEqual(new Uint8Array([3, 4, 5]));
+      expect(result.audioBlob).toBeUndefined();
       expect(arrayBuffer).toHaveBeenCalled();
       expect(blob).not.toHaveBeenCalled();
     } finally {

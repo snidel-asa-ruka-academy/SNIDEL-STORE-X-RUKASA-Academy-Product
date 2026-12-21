@@ -129,17 +129,23 @@ export function useVoiceStylist(editionCode?: string) {
         const player = createAudioPlayer({ uri: file.uri });
         nativePlayerRef.current = player;
         nativePlayerSubscriptionRef.current = player.addListener("playbackStatusUpdate", (playbackStatus) => {
+          if ("error" in playbackStatus && typeof playbackStatus.error === "string" && playbackStatus.error) {
+            stopAll();
+            setError("Không phát được phần trả lời âm thanh. Bạn vẫn có thể đọc nội dung bên trên.");
+            return;
+          }
           if (playbackStatus.didJustFinish) stopAll();
         });
         setState("speaking");
         player.play();
-      } catch {
+      } catch (caught) {
+        if (__DEV__) console.warn("[voice] native playback error:", caught);
         stopAll();
         setError("Không phát được phần trả lời âm thanh. Bạn vẫn có thể đọc nội dung bên trên.");
       }
       return;
     }
-    if (result.audioBlob.size === 0) {
+    if (!result.audioBlob || result.audioBlob.size === 0) {
       setState("idle");
       return;
     }
@@ -212,9 +218,16 @@ export function useVoiceStylist(editionCode?: string) {
         const permission = await AudioModule.requestRecordingPermissionsAsync();
         if (!permission.granted) { setState("error"); setError("Bạn cần cho phép truy cập micro để gửi câu hỏi bằng giọng nói."); return; }
         await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-        const recorder = new AudioModule.AudioRecorder(RecordingPresets.HIGH_QUALITY);
+        const platformPreset = {
+          extension: RecordingPresets.HIGH_QUALITY.extension,
+          sampleRate: RecordingPresets.HIGH_QUALITY.sampleRate,
+          numberOfChannels: RecordingPresets.HIGH_QUALITY.numberOfChannels,
+          bitRate: RecordingPresets.HIGH_QUALITY.bitRate,
+          ...(Platform.OS === "android" ? RecordingPresets.HIGH_QUALITY.android : RecordingPresets.HIGH_QUALITY.ios),
+        };
+        const recorder = new AudioModule.AudioRecorder(platformPreset);
         nativeRecorderRef.current = recorder;
-        await recorder.prepareToRecordAsync();
+        await recorder.prepareToRecordAsync(RecordingPresets.HIGH_QUALITY);
         recorder.record();
         setState("recording");
       } catch {
@@ -322,8 +335,17 @@ export function useVoiceStylist(editionCode?: string) {
     try {
       await recorder.stop();
       await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-      if (!recorder.uri) throw new Error("Không đọc được tệp ghi âm.");
-      await playTurn(await sendVoiceAudioFile({ uri: recorder.uri, history, editionCode, signal: controller.signal }));
+      const recordingUri = recorder.uri;
+      if (!recordingUri) throw new Error("Không đọc được tệp ghi âm.");
+      const recordingFile = new File(recordingUri);
+      try {
+        if (!recordingFile.exists || recordingFile.size === 0) {
+          throw new Error("Bản ghi âm quá ngắn. Bạn hãy nói rõ hơn một chút rồi gửi nhé.");
+        }
+        await playTurn(await sendVoiceAudioFile({ uri: recordingUri, history, editionCode, signal: controller.signal }));
+      } finally {
+        try { if (recordingFile.exists) recordingFile.delete(); } catch { /* Cache cleanup is best effort. */ }
+      }
     } catch (caught) {
       if (!controller.signal.aborted) {
         setState("error");

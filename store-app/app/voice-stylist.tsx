@@ -28,7 +28,7 @@ export default function VoiceStylistScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={["top"]}>
+    <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <TopBar title="Trợ lý giọng nói" leftMode="back" />
       <View style={styles.editions}>
@@ -76,11 +76,20 @@ export default function VoiceStylistScreen() {
           <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" disabled={!text.trim()} onPress={send} style={[styles.sendButton, !text.trim() && styles.disabled]}><Send size={19} color={colors.ivory} strokeWidth={1.8} /></Pressable>
         </View>
         <View style={styles.actionRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={voice.state === "recording" ? "Gửi bản ghi âm" : "Bắt đầu nói với stylist"} onPress={() => voice.state === "recording" ? void voice.stopAndSendRecording() : void voice.startRecording()} style={[styles.micButton, voice.state === "recording" && styles.micActive]}><Mic size={24} color={colors.ivory} strokeWidth={1.8} /></Pressable>
-          {(busy || voice.state === "recording") && <Pressable accessibilityRole="button" accessibilityLabel="Dừng" onPress={voice.stopAll} style={styles.stopButton}><Square size={16} color={colors.charcoal} fill={colors.charcoal} /><Text style={styles.stopText}>Dừng</Text></Pressable>}
+          {voice.state === "recording" ? (
+            <>
+              <Pressable accessibilityRole="button" accessibilityLabel="Gửi bản ghi âm" onPress={() => void voice.stopAndSendRecording()} style={styles.recordingSendButton}><Send size={18} color={colors.ivory} strokeWidth={1.8} /><Text style={styles.recordingSendText}>Gửi ghi âm</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Hủy" onPress={voice.stopAll} style={styles.stopButton}><Text style={styles.stopText}>Hủy</Text></Pressable>
+            </>
+          ) : (
+            <>
+              {!busy && <Pressable accessibilityRole="button" accessibilityLabel="Bắt đầu nói với stylist" onPress={() => void voice.startRecording()} style={styles.micButton}><Mic size={24} color={colors.ivory} strokeWidth={1.8} /></Pressable>}
+              {busy && <Pressable accessibilityRole="button" accessibilityLabel="Dừng" onPress={voice.stopAll} style={styles.stopButton}><Square size={16} color={colors.charcoal} fill={colors.charcoal} /><Text style={styles.stopText}>Dừng</Text></Pressable>}
+            </>
+          )}
           {Platform.OS === "web" && <Pressable accessibilityRole="button" onPress={voice.startSpeechFallback} style={styles.speechButton}><Text style={styles.speechText}>Nhận diện bằng trình duyệt</Text></Pressable>}
         </View>
-        {Platform.OS !== "web" && voice.state === "idle" && <Text style={styles.nativeNote}>Chạm micro để nói, chạm lại để gửi.</Text>}
+        {Platform.OS !== "web" && (voice.state === "idle" || voice.state === "recording" || voice.state === "error") && <Text style={styles.nativeNote}>{voice.state === "recording" ? "Đang thu âm — chạm Gửi ghi âm để gửi, hoặc Hủy để bỏ." : "Chạm micro để nói, hoặc nhập câu hỏi ở trên."}</Text>}
       </View>
     </KeyboardAvoidingView>
     </SafeAreaView>
@@ -128,6 +137,8 @@ const styles = StyleSheet.create({
   actionRow: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.md },
   micButton: { width: 60, height: 60, borderRadius: radii.pill, backgroundColor: colors.charcoal, alignItems: "center", justifyContent: "center" },
   micActive: { backgroundColor: colors.mocha },
+  recordingSendButton: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs, paddingHorizontal: spacing.lg, borderRadius: radii.pill, backgroundColor: colors.mocha },
+  recordingSendText: { color: colors.ivory, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
   stopButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.xs, paddingHorizontal: spacing.md, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   stopText: { color: colors.textPrimary, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
   speechButton: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.sm },
