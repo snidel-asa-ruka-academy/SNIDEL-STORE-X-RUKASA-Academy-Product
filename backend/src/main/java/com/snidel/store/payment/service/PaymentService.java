@@ -193,7 +193,12 @@ public class PaymentService implements PaymentApi {
 
     @Transactional
     public Map<String, Boolean> handleSePayWebhook(String rawBody, String signatureHeader, String timestampHeader) {
-        verifyWebhookSignature(rawBody, signatureHeader, timestampHeader);
+        return handleSePayWebhook(rawBody, signatureHeader, timestampHeader, null);
+    }
+
+    @Transactional
+    public Map<String, Boolean> handleSePayWebhook(String rawBody, String signatureHeader, String timestampHeader, String xSecretKey) {
+        String authMode = verifyWebhookAuth(rawBody, signatureHeader, timestampHeader, xSecretKey);
 
         JsonNode root;
         try {
@@ -202,20 +207,26 @@ public class PaymentService implements PaymentApi {
             throw new BadRequestException("INVALID_WEBHOOK_PAYLOAD", "Dữ liệu webhook không hợp lệ.", null);
         }
 
-        String orderCode = textField(root, "order_invoice_number");
-        String providerTxId = textField(root, "id");
-        String merchantRequestId = textField(root, "merchant_request_id");
-        String statusStr = textField(root, "status");
-        BigDecimal webhookAmount = decimalField(root, "amount");
+        SePayWebhookPayload payload = parseWebhookPayload(root);
 
-        if (orderCode == null || providerTxId == null || webhookAmount == null) {
-            throw new BadRequestException("INVALID_WEBHOOK_PAYLOAD", "Thiếu thông tin bắt buộc trong webhook SePay.", null);
+        log.info("SePay webhook received authMode={} orderCode={} providerTxId={} status={} amount={}",
+                authMode, payload.orderCode(), payload.providerTxId(), payload.statusStr(), payload.amount());
+
+        if (payload.orderCode() != null) {
+            MDC.put("orderCode", payload.orderCode());
         }
-
-        MDC.put("orderCode", orderCode);
         try {
+            if (payload.ignored()) {
+                log.info("SePay webhook ignored authMode={} orderCode={} providerTxId={}",
+                        authMode, payload.orderCode(), payload.providerTxId());
+                return Map.of("success", true);
+            }
+            if (payload.orderCode() == null || payload.providerTxId() == null || payload.amount() == null) {
+                throw new BadRequestException("INVALID_WEBHOOK_PAYLOAD", "Thiếu thông tin bắt buộc trong webhook SePay.", null);
+            }
             return processVerifiedWebhook(
-                    rawBody, orderCode, providerTxId, merchantRequestId, statusStr, webhookAmount);
+                    rawBody, payload.orderCode(), payload.providerTxId(), payload.merchantRequestId(),
+                    payload.statusStr(), payload.amount());
         } finally {
             MDC.remove("orderCode");
         }
@@ -342,12 +353,23 @@ public class PaymentService implements PaymentApi {
         return Map.of("success", true);
     }
 
-    private void verifyWebhookSignature(String rawBody, String signatureHeader, String timestampHeader) {
-        if (signatureHeader == null || signatureHeader.isBlank()
-                || timestampHeader == null || timestampHeader.isBlank()) {
-            throw new UnauthorizedException("INVALID_WEBHOOK_SIGNATURE", "Thiếu chữ ký hoặc thời gian xác thực webhook.");
+    private String verifyWebhookAuth(String rawBody, String signatureHeader, String timestampHeader, String xSecretKey) {
+        boolean hasHmac = signatureHeader != null && !signatureHeader.isBlank()
+                && timestampHeader != null && !timestampHeader.isBlank();
+        if (hasHmac) {
+            verifyHmacSignature(rawBody, signatureHeader, timestampHeader);
+            return "HMAC";
         }
+        if (xSecretKey != null && !xSecretKey.isBlank()) {
+            if (!HmacSigner.constantTimeEquals(sePayProperties.secretKey(), xSecretKey.trim())) {
+                throw new UnauthorizedException("INVALID_WEBHOOK_SIGNATURE", "Xác thực webhook SePay không hợp lệ.");
+            }
+            return "SECRET_KEY";
+        }
+        throw new UnauthorizedException("INVALID_WEBHOOK_SIGNATURE", "Thiếu chữ ký hoặc thời gian xác thực webhook.");
+    }
 
+    private void verifyHmacSignature(String rawBody, String signatureHeader, String timestampHeader) {
         long timestampSeconds;
         try {
             timestampSeconds = Long.parseLong(timestampHeader.trim());
@@ -369,7 +391,104 @@ public class PaymentService implements PaymentApi {
         }
     }
 
+    private record SePayWebhookPayload(
+            String orderCode,
+            String providerTxId,
+            String merchantRequestId,
+            String statusStr,
+            BigDecimal amount,
+            boolean ignored
+    ) {
+    }
+
+    private static String firstNonNullText(String... values) {
+        for (String value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static BigDecimal firstNonNullDecimal(BigDecimal... values) {
+        for (BigDecimal value : values) {
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static boolean containsAnyIgnoreCase(String value, String... tokens) {
+        if (value == null) {
+            return false;
+        }
+        String upper = value.toUpperCase();
+        for (String token : tokens) {
+            if (upper.contains(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean equalsAnyIgnoreCase(String value, String... expectedValues) {
+        if (value == null) {
+            return false;
+        }
+        for (String expected : expectedValues) {
+            if (expected.equalsIgnoreCase(value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static SePayWebhookPayload parseWebhookPayload(JsonNode root) {
+        if (root.has("order") || root.has("notification_type")) {
+            JsonNode orderNode = root.get("order");
+            JsonNode txNode = root.get("transaction");
+            String notificationType = textField(root, "notification_type");
+            String orderStatus = orderNode != null ? textField(orderNode, "order_status") : null;
+            String txStatus = txNode != null ? textField(txNode, "transaction_status") : null;
+
+            String orderCode = orderNode != null ? textField(orderNode, "order_invoice_number") : null;
+            String providerTxId = firstNonNullText(
+                    txNode != null ? textField(txNode, "transaction_id") : null,
+                    txNode != null ? textField(txNode, "id") : null,
+                    orderNode != null ? textField(orderNode, "id") : null);
+            BigDecimal amount = firstNonNullDecimal(
+                    txNode != null ? decimalField(txNode, "transaction_amount") : null,
+                    orderNode != null ? decimalField(orderNode, "order_amount") : null);
+
+            boolean paid = equalsAnyIgnoreCase(notificationType, "ORDER_PAID")
+                    || equalsAnyIgnoreCase(orderStatus, "CAPTURED")
+                    || equalsAnyIgnoreCase(txStatus, "APPROVED");
+            boolean failed = containsAnyIgnoreCase(notificationType, "FAIL", "CANCEL", "VOID", "DECLIN")
+                    || equalsAnyIgnoreCase(orderStatus, "FAILED", "CANCELLED", "DECLINED", "VOIDED")
+                    || equalsAnyIgnoreCase(txStatus, "FAILED", "CANCELLED", "DECLINED", "VOIDED");
+
+            if (failed) {
+                return new SePayWebhookPayload(orderCode, providerTxId, null, "FAILED", amount, false);
+            }
+            if (paid) {
+                return new SePayWebhookPayload(orderCode, providerTxId, null, "PAID", amount, false);
+            }
+            return new SePayWebhookPayload(orderCode, providerTxId, null, null, amount, true);
+        }
+        return new SePayWebhookPayload(
+                textField(root, "order_invoice_number"),
+                textField(root, "id"),
+                textField(root, "merchant_request_id"),
+                textField(root, "status"),
+                decimalField(root, "amount"),
+                false);
+    }
+
     private static String textField(JsonNode node, String field) {
+        if (node == null) {
+            return null;
+        }
         JsonNode value = node.get(field);
         if (value == null || value.isNull()) {
             return null;
@@ -379,12 +498,19 @@ public class PaymentService implements PaymentApi {
     }
 
     private static BigDecimal decimalField(JsonNode node, String field) {
+        if (node == null) {
+            return null;
+        }
         JsonNode value = node.get(field);
         if (value == null || value.isNull()) {
             return null;
         }
+        if (value.isNumber()) {
+            return value.decimalValue();
+        }
         try {
-            return new BigDecimal(value.asString().trim());
+            String text = value.asString();
+            return text == null || text.isBlank() ? null : new BigDecimal(text.trim());
         } catch (NumberFormatException ex) {
             return null;
         }

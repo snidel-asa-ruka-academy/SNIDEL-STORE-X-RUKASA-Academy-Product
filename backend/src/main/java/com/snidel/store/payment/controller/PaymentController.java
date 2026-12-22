@@ -27,10 +27,11 @@ public class PaymentController {
     public Map<String, Boolean> handleSePayWebhook(
             @RequestBody String rawBody,
             @RequestHeader(value = "X-SePay-Signature", required = false) String signature,
-            @RequestHeader(value = "X-SePay-Timestamp", required = false) String timestamp
+            @RequestHeader(value = "X-SePay-Timestamp", required = false) String timestamp,
+            @RequestHeader(value = "X-Secret-Key", required = false) String xSecretKey
     ) {
         try {
-            return paymentService.handleSePayWebhook(rawBody, signature, timestamp);
+            return paymentService.handleSePayWebhook(rawBody, signature, timestamp, xSecretKey);
         } catch (DataIntegrityViolationException ex) {
             return Map.of("success", true);
         }
