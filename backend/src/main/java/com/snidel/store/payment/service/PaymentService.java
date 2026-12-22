@@ -25,6 +25,7 @@ import com.snidel.store.shared.exception.UnauthorizedException;
 import com.snidel.store.shared.util.Texts;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -60,6 +61,7 @@ public class PaymentService implements PaymentApi {
     private final TransactionTemplate transactionTemplate;
     private final ConcurrentHashMap<String, Instant> sePayLastCheckByOrderCode = new ConcurrentHashMap<>();
 
+    @Autowired
     public PaymentService(
             PaymentTransactionRepository paymentTransactionRepository,
             PaymentStrategyFactory strategyFactory,

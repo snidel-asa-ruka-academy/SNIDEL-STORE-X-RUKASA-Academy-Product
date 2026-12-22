@@ -2,6 +2,7 @@ package com.snidel.store.payment.strategy;
 
 import com.snidel.store.shared.config.SePayProperties;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -25,6 +26,7 @@ public class SePayOrderStatusClient {
     private final RestClient restClient;
     private final JsonMapper jsonMapper;
 
+    @Autowired
     public SePayOrderStatusClient(SePayProperties properties, JsonMapper jsonMapper) {
         this.properties = properties;
         this.jsonMapper = jsonMapper;
