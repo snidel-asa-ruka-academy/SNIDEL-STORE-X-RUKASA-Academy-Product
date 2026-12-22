@@ -80,8 +80,8 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
         String jwtAvatar = normalizeBlank(jwt.getClaimAsString("picture"));
 
         User user = userRepository.findByFirebaseUid(firebaseUid)
-                .map(existing -> updateSyncedUser(existing, normalizedEmail, jwtAvatar, request))
-                .orElseGet(() -> createSyncedUser(firebaseUid, normalizedEmail, jwtName, jwtAvatar, request));
+                .map(existing -> updateSyncedUser(existing, normalizedEmail, emailVerified, jwtAvatar, request))
+                .orElseGet(() -> createSyncedUser(firebaseUid, normalizedEmail, emailVerified, jwtName, jwtAvatar, request));
 
         eventPublisher.publishEvent(new UserSyncedEvent(user.getId(), user.getEmail(), emailVerified));
         return UserProfileResponse.from(user);
@@ -364,11 +364,19 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
         return user;
     }
 
-    private User updateSyncedUser(User existing, String normalizedEmail, String jwtAvatar, AuthSyncRequest request) {
+    private User updateSyncedUser(
+            User existing,
+            String normalizedEmail,
+            boolean emailVerified,
+            String jwtAvatar,
+            AuthSyncRequest request
+    ) {
         if (existing.getStatus() == UserStatus.LOCKED) {
             throw new AccountLockedException();
         }
-        if (!existing.getEmail().equals(normalizedEmail)) {
+        // [B1-06] Chỉ áp dụng email mới khi Firebase xác nhận email_verified=true.
+        // Email chưa xác thực không được ghi đè email cũ để đóng cửa sổ pre-claim/DoS danh tính.
+        if (emailVerified && !existing.getEmail().equals(normalizedEmail)) {
             userRepository.findByEmail(normalizedEmail)
                     .filter(other -> !other.getId().equals(existing.getId()))
                     .ifPresent(other -> {
@@ -398,10 +406,15 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
     private User createSyncedUser(
             String firebaseUid,
             String normalizedEmail,
+            boolean emailVerified,
             String jwtName,
             String jwtAvatar,
             AuthSyncRequest request
     ) {
+        // [B1-06] users.email là NOT NULL + UNIQUE (V1__init.sql và User.email nullable=false).
+        // Vì vậy khi tạo user mới vẫn phải lưu normalizedEmail kể cả khi chưa verified;
+        // quyết định giữ behavior cũ ở bước tạo mới này, còn việc cập nhật email của user
+        // đã tồn tại phía trên mới bị chặn khi email_verified=false.
         userRepository.findByEmail(normalizedEmail).ifPresent(other -> {
             throw new ConflictException(
                     "EMAIL_CONFLICT",

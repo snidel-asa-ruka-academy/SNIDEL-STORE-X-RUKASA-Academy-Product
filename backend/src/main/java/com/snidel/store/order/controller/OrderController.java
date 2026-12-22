@@ -8,11 +8,13 @@ import com.snidel.store.order.dto.request.PlaceOrderRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.dto.response.OrderSummaryResponse;
 import com.snidel.store.order.dto.response.PlaceOrderResponse;
+import com.snidel.store.order.service.GuestOrderRateLimiter;
 import com.snidel.store.order.service.OrderLifecycleService;
 import com.snidel.store.order.service.OrderPlacementService;
 import com.snidel.store.order.service.OrderQueryService;
 import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.shared.dto.PageResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -36,6 +38,7 @@ public class OrderController {
     private final OrderPlacementService orderPlacementService;
     private final OrderQueryService orderQueryService;
     private final OrderLifecycleService orderLifecycleService;
+    private final GuestOrderRateLimiter guestOrderRateLimiter;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -61,13 +64,19 @@ public class OrderController {
     @ResponseStatus(HttpStatus.CREATED)
     public PlaceOrderResponse placeGuestOrder(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @Valid @RequestBody PlaceGuestOrderRequest request
+            @Valid @RequestBody PlaceGuestOrderRequest request,
+            HttpServletRequest httpRequest
     ) {
+        guestOrderRateLimiter.assertAllowed(clientIp(httpRequest));
         return orderPlacementService.placeGuestOrder(request, idempotencyKey);
     }
 
     @PostMapping("/guest/lookup")
-    public OrderDetailResponse lookupGuestOrder(@Valid @RequestBody GuestOrderLookupRequest request) {
+    public OrderDetailResponse lookupGuestOrder(
+            @Valid @RequestBody GuestOrderLookupRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        guestOrderRateLimiter.assertAllowed(clientIp(httpRequest));
         return orderQueryService.lookupGuestOrder(request);
     }
 
@@ -94,5 +103,13 @@ public class OrderController {
             @PathVariable String orderCode
     ) {
         return orderLifecycleService.retryPayment(jwt.getSubject(), orderCode);
+    }
+
+    private static String clientIp(HttpServletRequest request) {
+        if (request == null) {
+            return "unknown";
+        }
+        String remote = request.getRemoteAddr();
+        return remote == null || remote.isBlank() ? "unknown" : remote;
     }
 }

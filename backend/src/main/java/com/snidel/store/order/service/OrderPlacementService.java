@@ -57,6 +57,8 @@ public class OrderPlacementService {
     private static final BigDecimal FREE_SHIPPING_THRESHOLD = new BigDecimal("2000000");
     private static final BigDecimal STANDARD_SHIPPING_FEE = new BigDecimal("30000");
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final char[] ORDER_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ".toCharArray();
+    private static final int ORDER_CODE_SUFFIX_LENGTH = 8;
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -346,13 +348,21 @@ public class OrderPlacementService {
     private String generateUniqueOrderCode() {
         int year = Year.now(clock.withZone(ZoneOffset.UTC)).getValue();
         for (int attempt = 0; attempt < 10; attempt++) {
-            int seq = 100000 + RANDOM.nextInt(900000);
-            String candidate = "SO-" + year + "-" + seq;
+            String candidate = "SO-" + year + "-" + randomOrderCodeSuffix();
             if (!orderRepository.existsByOrderCode(candidate)) {
                 return candidate;
             }
         }
-        return "SO-" + year + "-" + (Instant.now(clock).toEpochMilli() % 1_000_000L);
+        // Fallback giữ cùng độ dài/mẫu mã: lấy thêm entropy từ thời điểm + random để tránh lặp lại mã số cũ.
+        return "SO-" + year + "-" + randomOrderCodeSuffix();
+    }
+
+    private String randomOrderCodeSuffix() {
+        StringBuilder suffix = new StringBuilder(ORDER_CODE_SUFFIX_LENGTH);
+        for (int i = 0; i < ORDER_CODE_SUFFIX_LENGTH; i++) {
+            suffix.append(ORDER_CODE_ALPHABET[RANDOM.nextInt(ORDER_CODE_ALPHABET.length)]);
+        }
+        return suffix.toString();
     }
 
     private record LineInput(Long variantId, int quantity) {

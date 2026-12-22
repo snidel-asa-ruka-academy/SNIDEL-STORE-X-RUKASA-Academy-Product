@@ -3,6 +3,7 @@ package com.snidel.store.order.controller;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.dto.response.PlaceOrderResponse;
+import com.snidel.store.order.service.GuestOrderRateLimiter;
 import com.snidel.store.order.service.OrderLifecycleService;
 import com.snidel.store.order.service.OrderPlacementService;
 import com.snidel.store.order.service.OrderQueryService;
@@ -53,6 +54,8 @@ class OrderControllerTest {
     private OrderQueryService orderQueryService;
     @MockitoBean
     private OrderLifecycleService orderLifecycleService;
+    @MockitoBean
+    private GuestOrderRateLimiter guestOrderRateLimiter;
     @MockitoBean
     private JwtDecoder jwtDecoder;
 

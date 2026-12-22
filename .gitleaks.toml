@@ -1,0 +1,16 @@
+title = "SNIDEL public default config allowlist"
+
+[allowlist]
+description = "B1-01 false positives only: public demo voice/model/URL defaults in VoiceProperties.java"
+paths = [
+  '''backend/src/main/java/com/snidel/store/voice/config/VoiceProperties\.java$''',
+]
+regexes = [
+  '''EXAVITQu4vr4xnSDxMaL''',
+  '''eleven_flash_v2_5''',
+  '''https://api\.elevenlabs\.io/v1''',
+  '''gemini-2\.5-flash-lite''',
+  '''https://generativelanguage\.googleapis\.com/v1beta''',
+  '''https://api\.deepgram\.com/v1/listen''',
+  '''https://api\.cloudflare\.com/client/v4''',
+]

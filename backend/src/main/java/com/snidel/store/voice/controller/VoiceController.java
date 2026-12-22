@@ -27,6 +27,8 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 @Slf4j
 @RestController
@@ -35,6 +37,20 @@ import java.util.List;
 public class VoiceController {
 
     static final long MAX_AUDIO_BYTES = 5L * 1024 * 1024;
+
+    private static final Set<String> ALLOWED_AUDIO_CONTENT_TYPES = Set.of(
+            "audio/webm",
+            "audio/mpeg",
+            "audio/mp3",
+            "audio/mp4",
+            "audio/m4a",
+            "audio/x-m4a",
+            "audio/ogg",
+            "audio/wav",
+            "audio/x-wav",
+            "audio/flac",
+            "application/octet-stream"
+    );
 
     private final VoiceProperties properties;
     private final VoiceRateLimiter rateLimiter;
@@ -76,6 +92,7 @@ public class VoiceController {
         if (audio.getSize() > MAX_AUDIO_BYTES) {
             throw new BadRequestException("AUDIO_TOO_LARGE", "File ghi âm vượt quá giới hạn 5 MB.", "audio");
         }
+        assertAllowedAudioContentType(audio.getContentType());
 
         List<VoiceHistoryMessage> history = parseHistory(historyJson);
         byte[] audioBytes = audio.getBytes();
@@ -123,6 +140,24 @@ public class VoiceController {
             headers.set("X-Voice-Action", encodeHeader(jsonMapper.writeValueAsString(result.action())));
         }
         return ResponseEntity.ok().headers(headers).body(result.body());
+    }
+
+    private void assertAllowedAudioContentType(String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            throw new BadRequestException(
+                    "INVALID_AUDIO_TYPE",
+                    "Định dạng file ghi âm không được hỗ trợ.",
+                    "audio"
+            );
+        }
+        String baseType = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        if (!ALLOWED_AUDIO_CONTENT_TYPES.contains(baseType)) {
+            throw new BadRequestException(
+                    "INVALID_AUDIO_TYPE",
+                    "Định dạng file ghi âm không được hỗ trợ.",
+                    "audio"
+            );
+        }
     }
 
     private List<VoiceHistoryMessage> parseHistory(String historyJson) {

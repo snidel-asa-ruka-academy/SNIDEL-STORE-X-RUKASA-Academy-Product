@@ -131,6 +131,20 @@ class IdentityServiceTest {
     }
 
     @Test
+    void syncUser_existingUserWithDifferentUnverifiedEmail_keepsStoredEmail() {
+        User existing = buildUser(14L, "uid-2b", "old@example.com", UserStatus.ACTIVE);
+        Jwt jwt = buildJwt("uid-2b", "attacker-claim@example.com", false, "Attacker");
+        when(userRepository.findByFirebaseUid("uid-2b")).thenReturn(Optional.of(existing));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UserProfileResponse response = identityService.syncUser(jwt, null);
+
+        assertThat(response.email()).isEqualTo("old@example.com");
+        assertThat(existing.getEmail()).isEqualTo("old@example.com");
+        verify(userRepository, never()).findByEmail("attacker-claim@example.com");
+    }
+
+    @Test
     void syncUser_lockedUser_throws423AndDoesNotPublishEvent() {
         User locked = buildUser(12L, "uid-locked", "locked@example.com", UserStatus.LOCKED);
         Jwt jwt = buildJwt("uid-locked", "locked@example.com", true, "Locked");

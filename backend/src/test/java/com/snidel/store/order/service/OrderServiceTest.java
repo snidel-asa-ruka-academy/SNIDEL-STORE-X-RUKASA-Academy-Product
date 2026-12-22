@@ -157,6 +157,8 @@ class OrderServiceTest {
         assertThat(res.order().subtotal()).isEqualByComparingTo("2500000");
         assertThat(res.order().shippingFee()).isEqualByComparingTo("0");
         assertThat(res.order().totalAmount()).isEqualByComparingTo("2500000");
+        assertThat(res.order().orderCode())
+                .matches("SO-\\d{4}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}");
 
         // Verify deadlock-free ordering: variantId 10 deducted BEFORE variantId 20
         InOrder io = inOrder(catalogApi);

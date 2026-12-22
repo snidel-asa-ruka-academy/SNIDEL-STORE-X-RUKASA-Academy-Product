@@ -20,6 +20,9 @@ logging:
 
 app:
   sepay:
+    # [OPERATOR CHECK] Không ép ${SEPAY_CHECKOUT_URL} cứng ở đây cho tới khi xác nhận
+    # env trên Render đã có biến này; hiện vẫn kế thừa default sandbox từ application.yml.
+    # Khi đã set SEPAY_CHECKOUT_URL trên Render, xoá lưu ý này và ép lấy từ env tại đây.
     secret-key: ${SEPAY_SECRET_KEY}
   staff-jwt:
     secret: ${STAFF_JWT_SECRET}

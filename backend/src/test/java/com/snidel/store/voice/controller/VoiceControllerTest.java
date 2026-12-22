@@ -203,6 +203,16 @@ class VoiceControllerTest {
     }
 
     @Test
+    void stylist_unsupportedAudioType_returns400() throws Exception {
+        MockMultipartFile audio = new MockMultipartFile(
+                "audio", "voice.txt", "text/plain",
+                "not-audio".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart("/api/v1/voice/stylist").file(audio))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_AUDIO_TYPE"));
+    }
+
+    @Test
     void stylist_missingKeys_returns503VoiceNotConfigured() throws Exception {
         when(sttOrchestrator.transcribe(any(), any()))
                 .thenThrow(new ServiceUnavailableException("VOICE_NOT_CONFIGURED",
