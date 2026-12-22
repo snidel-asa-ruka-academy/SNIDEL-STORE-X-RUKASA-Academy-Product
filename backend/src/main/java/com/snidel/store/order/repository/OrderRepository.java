@@ -3,11 +3,9 @@ package com.snidel.store.order.repository;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.entity.Order;
 import com.snidel.store.payment.api.PaymentStatus;
-import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,12 +20,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     boolean existsByOrderCode(String orderCode);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT o FROM Order o WHERE o.orderCode = :orderCode")
+    @Query(value = "SELECT * FROM orders WHERE order_code = :orderCode FOR UPDATE", nativeQuery = true)
     Optional<Order> findByOrderCodeForUpdate(@Param("orderCode") String orderCode);
 
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT o FROM Order o WHERE o.id = :id")
+    @Query(value = "SELECT * FROM orders WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
 
     Optional<Order> findByUserIdAndIdempotencyKey(Long userId, String idempotencyKey);

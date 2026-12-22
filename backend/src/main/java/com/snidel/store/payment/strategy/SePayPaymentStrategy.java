@@ -43,19 +43,18 @@ public class SePayPaymentStrategy implements PaymentStrategy {
         paymentTransactionRepository.save(tx);
 
         Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("order_amount", amount.stripTrailingZeros().toPlainString());
         fields.put("merchant", sePayProperties.merchantId());
-        fields.put("operation", "PURCHASE");
-        fields.put("payment_method", "BANK_TRANSFER");
-        fields.put("order_amount", amount.toPlainString());
         fields.put("currency", "VND");
-        fields.put("order_invoice_number", orderCode);
-        fields.put("merchant_request_id", merchantRequestId);
+        fields.put("operation", "PURCHASE");
         fields.put("order_description", "Thanh toan don hang " + orderCode);
+        fields.put("order_invoice_number", orderCode);
+        fields.put("payment_method", "BANK_TRANSFER");
 
         String signingData = fields.entrySet().stream()
                 .map(e -> e.getKey() + "=" + e.getValue())
                 .collect(Collectors.joining(","));
-        String signature = HmacSigner.hmacSha256Hex(signingData, sePayProperties.secretKey());
+        String signature = HmacSigner.hmacSha256Base64(signingData, sePayProperties.secretKey());
         fields.put("signature", signature);
 
         return new PaymentSessionResponse(

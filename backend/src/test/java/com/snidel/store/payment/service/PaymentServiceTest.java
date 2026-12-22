@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 
@@ -68,12 +69,24 @@ class PaymentServiceTest {
 
     @Test
     void initiateSePay_returnsSignedCheckoutFormFields() {
-        PaymentSessionResponse session = paymentService.initiatePayment(1L, "SO-2026-100001", PaymentMethod.SEPAY, new BigDecimal("3490000"));
+        PaymentSessionResponse session = paymentService.initiatePayment(1L, "SO-2026-100001", PaymentMethod.SEPAY, new BigDecimal("3490000.00"));
 
         assertThat(session.provider()).isEqualTo(PaymentMethod.SEPAY);
         assertThat(session.requiresRedirect()).isTrue();
-        assertThat(session.formFields()).containsKeys("merchant", "order_amount", "order_invoice_number", "merchant_request_id", "signature");
-        assertThat(session.formFields().get("merchant_request_id")).isEqualTo("SO-2026-100001-1");
+        assertThat(session.formFields()).containsKeys("merchant", "order_amount", "order_invoice_number", "signature");
+        assertThat(session.formFields()).doesNotContainKey("merchant_request_id");
+        assertThat(session.formFields().get("order_amount")).isEqualTo("3490000");
+        assertThat(session.formFields().get("order_amount")).doesNotContain(".00");
+
+        String signature = session.formFields().get("signature");
+        assertThat(signature).isNotBlank();
+        byte[] decoded = Base64.getDecoder().decode(signature);
+        assertThat(decoded).hasSize(32);
+
+        String signingData = "order_amount=3490000,merchant=snidel_merchant,currency=VND,operation=PURCHASE,"
+                + "order_description=Thanh toan don hang SO-2026-100001,order_invoice_number=SO-2026-100001,"
+                + "payment_method=BANK_TRANSFER";
+        assertThat(signature).isEqualTo(HmacSigner.hmacSha256Base64(signingData, "top_secret_key"));
     }
 
     @Test
