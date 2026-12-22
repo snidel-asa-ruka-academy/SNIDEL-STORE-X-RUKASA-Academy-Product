@@ -9,9 +9,11 @@ import com.snidel.store.payment.domain.PaymentTransactionStatus;
 import com.snidel.store.payment.domain.PaymentTransactionType;
 import com.snidel.store.payment.entity.PaymentTransaction;
 import com.snidel.store.payment.repository.PaymentTransactionRepository;
+import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.payment.strategy.CodPaymentStrategy;
 import com.snidel.store.payment.strategy.HmacSigner;
 import com.snidel.store.payment.strategy.PaymentStrategyFactory;
+import com.snidel.store.payment.strategy.SePayOrderStatusClient;
 import com.snidel.store.payment.strategy.SePayPaymentStrategy;
 import com.snidel.store.shared.config.SePayProperties;
 import com.snidel.store.shared.event.PaymentWebhookVerifiedEvent;
@@ -27,6 +29,11 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
@@ -37,12 +44,16 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -56,6 +67,7 @@ class PaymentServiceTest {
     @Mock private JdbcClient.StatementSpec statementSpec;
     @Mock private JdbcClient.MappedQuerySpec<Object> mappedQuerySpec;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private SePayOrderStatusClient sePayOrderStatusClient;
 
     private SePayProperties sePayProperties;
     private PaymentService paymentService;
@@ -67,6 +79,8 @@ class PaymentServiceTest {
                 new CodPaymentStrategy(paymentTransactionRepository),
                 new SePayPaymentStrategy(paymentTransactionRepository, sePayProperties)
         ));
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        lenient().when(txManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
         paymentService = new PaymentService(
                 paymentTransactionRepository,
                 factory,
@@ -75,7 +89,9 @@ class PaymentServiceTest {
                 jdbcClient,
                 eventPublisher,
                 JsonMapper.builder().build(),
-                Clock.systemUTC()
+                Clock.systemUTC(),
+                sePayOrderStatusClient,
+                txManager
         );
     }
 
@@ -239,6 +255,157 @@ class PaymentServiceTest {
             Object row = mapper.mapRow(rs, 0);
             return Optional.ofNullable(row);
         });
+    }
+
+    // ------------------------------------------------------------------
+    // SePay PG API reconciliation via GET /{orderCode}/status
+    // ------------------------------------------------------------------
+
+    private void stubPaymentStatusLookup(String orderCode, PaymentStatus status, BigDecimal total) throws Exception {
+        when(identityApi.requireActiveUser("uid-1"))
+                .thenReturn(new AuthenticatedUser(7L, "uid-1", "a@snidel.vn", "Anh", "CUSTOMER", false));
+        when(jdbcClient.sql(anyString())).thenReturn(statementSpec);
+        lenient().when(statementSpec.param(anyString(), any())).thenReturn(statementSpec);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<RowMapper<Object>> mapperCaptor = ArgumentCaptor.forClass(RowMapper.class);
+        lenient().when(statementSpec.query(mapperCaptor.capture())).thenReturn(mappedQuerySpec);
+        lenient().when(mappedQuerySpec.optional()).thenAnswer(inv -> {
+            RowMapper<Object> mapper = mapperCaptor.getValue();
+            ResultSet rs = mock(ResultSet.class);
+            lenient().when(rs.getLong("id")).thenReturn(42L);
+            lenient().when(rs.getString("order_code")).thenReturn(orderCode);
+            lenient().when(rs.getObject("user_id", Long.class)).thenReturn(7L);
+            lenient().when(rs.getString("payment_method")).thenReturn("SEPAY");
+            lenient().when(rs.getString("payment_status")).thenReturn(status.name());
+            lenient().when(rs.getBigDecimal("total_amount")).thenReturn(total);
+            return Optional.ofNullable(mapper.mapRow(rs, 0));
+        });
+        lenient().when(paymentTransactionRepository.findFirstByOrderIdAndTypeAndStatusOrderByCreatedAtDesc(
+                42L, PaymentTransactionType.PAYMENT, PaymentTransactionStatus.SUCCEEDED))
+                .thenReturn(Optional.empty());
+    }
+
+    @Test
+    void getPaymentStatus_sepayUnpaid_capturedMatchingAmount_marksPaidAndReturnsPaid() throws Exception {
+        String orderCode = "SO-2026-VXU3VVN7";
+        AtomicReference<PaymentStatus> dbStatus = new AtomicReference<>(PaymentStatus.UNPAID);
+        when(identityApi.requireActiveUser("uid-1"))
+                .thenReturn(new AuthenticatedUser(7L, "uid-1", "a@snidel.vn", "Anh", "CUSTOMER", false));
+        when(jdbcClient.sql(anyString())).thenReturn(statementSpec);
+        lenient().when(statementSpec.param(anyString(), any())).thenReturn(statementSpec);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<RowMapper<Object>> mapperCaptor = ArgumentCaptor.forClass(RowMapper.class);
+        lenient().when(statementSpec.query(mapperCaptor.capture())).thenReturn(mappedQuerySpec);
+        lenient().when(mappedQuerySpec.optional()).thenAnswer(inv -> {
+            RowMapper<Object> mapper = mapperCaptor.getValue();
+            ResultSet rs = mock(ResultSet.class);
+            lenient().when(rs.getLong("id")).thenReturn(42L);
+            lenient().when(rs.getString("order_code")).thenReturn(orderCode);
+            lenient().when(rs.getObject("user_id", Long.class)).thenReturn(7L);
+            lenient().when(rs.getString("payment_method")).thenReturn("SEPAY");
+            lenient().when(rs.getString("payment_status")).thenReturn(dbStatus.get().name());
+            lenient().when(rs.getString("status")).thenReturn("PENDING");
+            lenient().when(rs.getBigDecimal("total_amount")).thenReturn(new BigDecimal("2150000"));
+            lenient().when(rs.getString("guest_email")).thenReturn("a@snidel.vn");
+            return Optional.ofNullable(mapper.mapRow(rs, 0));
+        });
+        lenient().when(paymentTransactionRepository.findFirstByOrderIdAndTypeAndStatusOrderByCreatedAtDesc(
+                42L, PaymentTransactionType.PAYMENT, PaymentTransactionStatus.SUCCEEDED))
+                .thenAnswer(inv -> dbStatus.get() == PaymentStatus.PAID
+                        ? Optional.of(PaymentTransaction.builder()
+                                .orderId(42L).orderCode(orderCode).provider(PaymentMethod.SEPAY)
+                                .type(PaymentTransactionType.PAYMENT).amount(new BigDecimal("2150000"))
+                                .status(PaymentTransactionStatus.SUCCEEDED)
+                                .paidAt(Instant.now()).build())
+                        : Optional.empty());
+        when(sePayOrderStatusClient.fetchOrderDetail(orderCode)).thenReturn(Optional.of(
+                new SePayOrderStatusClient.SePayOrderSnapshot(
+                        orderCode, "CAPTURED", new BigDecimal("2150000"), "tx-rec-1",
+                        "{\"order_invoice_number\":\"" + orderCode + "\"}")));
+        when(paymentTransactionRepository.existsByProviderAndProviderTransactionId(PaymentMethod.SEPAY, "tx-rec-1"))
+                .thenReturn(false);
+        when(paymentTransactionRepository.saveAndFlush(any(PaymentTransaction.class))).thenAnswer(inv -> {
+            PaymentTransaction tx = inv.getArgument(0);
+            tx.setId(501L);
+            if (tx.getStatus() == PaymentTransactionStatus.SUCCEEDED) {
+                dbStatus.set(PaymentStatus.PAID);
+            }
+            return tx;
+        });
+
+        var response = paymentService.getPaymentStatus("uid-1", orderCode);
+
+        assertThat(response.paymentStatus()).isEqualTo(PaymentStatus.PAID);
+        verify(sePayOrderStatusClient).fetchOrderDetail(orderCode);
+        ArgumentCaptor<PaymentWebhookVerifiedEvent> eventCaptor = ArgumentCaptor.forClass(PaymentWebhookVerifiedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertThat(eventCaptor.getValue().orderCode()).isEqualTo(orderCode);
+        assertThat(eventCaptor.getValue().amount()).isEqualByComparingTo("2150000");
+    }
+
+    @Test
+    void getPaymentStatus_sepayUnpaid_notYetCaptured_keepsUnpaid() throws Exception {
+        String orderCode = "SO-2026-A7ADA5V2";
+        stubPaymentStatusLookup(orderCode, PaymentStatus.UNPAID, new BigDecimal("2150000"));
+        when(sePayOrderStatusClient.fetchOrderDetail(orderCode)).thenReturn(Optional.of(
+                new SePayOrderStatusClient.SePayOrderSnapshot(
+                        orderCode, "AUTHENTICATION_NOT_NEEDED", new BigDecimal("2150000"), "tx-rec-2", "{}")));
+
+        var response = paymentService.getPaymentStatus("uid-1", orderCode);
+
+        assertThat(response.paymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        verify(sePayOrderStatusClient).fetchOrderDetail(orderCode);
+        verify(paymentTransactionRepository, never()).saveAndFlush(any(PaymentTransaction.class));
+        verify(eventPublisher, never()).publishEvent(any(PaymentWebhookVerifiedEvent.class));
+    }
+
+    @Test
+    void getPaymentStatus_sepayUnpaid_capturedAmountMismatch_recordsMismatchNotPaid() throws Exception {
+        String orderCode = "SO-2026-7XYCFF3U";
+        stubPaymentStatusLookup(orderCode, PaymentStatus.UNPAID, new BigDecimal("2150000"));
+        when(sePayOrderStatusClient.fetchOrderDetail(orderCode)).thenReturn(Optional.of(
+                new SePayOrderStatusClient.SePayOrderSnapshot(
+                        orderCode, "CAPTURED", new BigDecimal("100000"), "tx-rec-3", "{}")));
+        when(paymentTransactionRepository.existsByProviderAndProviderTransactionId(PaymentMethod.SEPAY, "tx-rec-3"))
+                .thenReturn(false);
+        ArgumentCaptor<PaymentTransaction> txCaptor = ArgumentCaptor.forClass(PaymentTransaction.class);
+        when(paymentTransactionRepository.saveAndFlush(any(PaymentTransaction.class))).thenAnswer(inv -> {
+            PaymentTransaction tx = inv.getArgument(0);
+            tx.setId(502L);
+            return tx;
+        });
+
+        var response = paymentService.getPaymentStatus("uid-1", orderCode);
+
+        assertThat(response.paymentStatus()).isEqualTo(PaymentStatus.UNPAID);
+        verify(paymentTransactionRepository).saveAndFlush(txCaptor.capture());
+        assertThat(txCaptor.getValue().getStatus()).isEqualTo(PaymentTransactionStatus.AMOUNT_MISMATCH);
+        verify(eventPublisher, never()).publishEvent(any(PaymentWebhookVerifiedEvent.class));
+    }
+
+    @Test
+    void getPaymentStatus_sepayAlreadyPaid_doesNotCallSePayClient() throws Exception {
+        String orderCode = "SO-2026-PAID0001";
+        stubPaymentStatusLookup(orderCode, PaymentStatus.PAID, new BigDecimal("2150000"));
+
+        var response = paymentService.getPaymentStatus("uid-1", orderCode);
+
+        assertThat(response.paymentStatus()).isEqualTo(PaymentStatus.PAID);
+        verify(sePayOrderStatusClient, never()).fetchOrderDetail(anyString());
+    }
+
+    @Test
+    void getPaymentStatus_sepayUnpaid_throttleWithinSixSeconds_callsClientOnce() throws Exception {
+        String orderCode = "SO-2026-THROTTLE";
+        stubPaymentStatusLookup(orderCode, PaymentStatus.UNPAID, new BigDecimal("2150000"));
+        when(sePayOrderStatusClient.fetchOrderDetail(orderCode)).thenReturn(Optional.of(
+                new SePayOrderStatusClient.SePayOrderSnapshot(
+                        orderCode, "AUTHENTICATION_NOT_NEEDED", new BigDecimal("2150000"), null, "{}")));
+
+        paymentService.getPaymentStatus("uid-1", orderCode);
+        paymentService.getPaymentStatus("uid-1", orderCode);
+
+        verify(sePayOrderStatusClient, times(1)).fetchOrderDetail(orderCode);
     }
 
     @Test

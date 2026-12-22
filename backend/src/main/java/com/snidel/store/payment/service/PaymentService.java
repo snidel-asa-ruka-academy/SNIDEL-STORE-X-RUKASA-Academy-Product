@@ -14,6 +14,7 @@ import com.snidel.store.payment.entity.PaymentTransaction;
 import com.snidel.store.payment.repository.PaymentTransactionRepository;
 import com.snidel.store.payment.strategy.HmacSigner;
 import com.snidel.store.payment.strategy.PaymentStrategyFactory;
+import com.snidel.store.payment.strategy.SePayOrderStatusClient;
 import com.snidel.store.shared.config.SePayProperties;
 import com.snidel.store.shared.event.PaymentOutcomeEvent;
 import com.snidel.store.shared.event.PaymentWebhookVerifiedEvent;
@@ -22,14 +23,15 @@ import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
 import com.snidel.store.shared.exception.UnauthorizedException;
 import com.snidel.store.shared.util.Texts;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,11 +39,14 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class PaymentService implements PaymentApi {
+
+    private static final long SEPAY_RECONCILE_THROTTLE_SECONDS = 6;
 
     private final PaymentTransactionRepository paymentTransactionRepository;
     private final PaymentStrategyFactory strategyFactory;
@@ -51,6 +56,48 @@ public class PaymentService implements PaymentApi {
     private final ApplicationEventPublisher eventPublisher;
     private final JsonMapper jsonMapper;
     private final Clock clock;
+    private final SePayOrderStatusClient sePayOrderStatusClient;
+    private final TransactionTemplate transactionTemplate;
+    private final ConcurrentHashMap<String, Instant> sePayLastCheckByOrderCode = new ConcurrentHashMap<>();
+
+    public PaymentService(
+            PaymentTransactionRepository paymentTransactionRepository,
+            PaymentStrategyFactory strategyFactory,
+            SePayProperties sePayProperties,
+            IdentityApi identityApi,
+            JdbcClient jdbcClient,
+            ApplicationEventPublisher eventPublisher,
+            JsonMapper jsonMapper,
+            Clock clock,
+            SePayOrderStatusClient sePayOrderStatusClient,
+            PlatformTransactionManager transactionManager
+    ) {
+        this.paymentTransactionRepository = paymentTransactionRepository;
+        this.strategyFactory = strategyFactory;
+        this.sePayProperties = sePayProperties;
+        this.identityApi = identityApi;
+        this.jdbcClient = jdbcClient;
+        this.eventPublisher = eventPublisher;
+        this.jsonMapper = jsonMapper;
+        this.clock = clock;
+        this.sePayOrderStatusClient = sePayOrderStatusClient;
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
+    }
+
+    // Kept for existing unit tests / manual wiring that predate reconciliation deps.
+    public PaymentService(
+            PaymentTransactionRepository paymentTransactionRepository,
+            PaymentStrategyFactory strategyFactory,
+            SePayProperties sePayProperties,
+            IdentityApi identityApi,
+            JdbcClient jdbcClient,
+            ApplicationEventPublisher eventPublisher,
+            JsonMapper jsonMapper,
+            Clock clock
+    ) {
+        this(paymentTransactionRepository, strategyFactory, sePayProperties, identityApi, jdbcClient,
+                eventPublisher, jsonMapper, clock, null, null);
+    }
 
     @Override
     @Transactional
@@ -150,29 +197,24 @@ public class PaymentService implements PaymentApi {
         );
     }
 
-    @Transactional(readOnly = true)
+    // No surrounding @Transactional: the SePay PG detail call must run OUTSIDE any DB
+    // transaction (network round-trip), while processVerifiedWebhook runs in its own
+    // short TransactionTemplate transaction. The initial ownership/status read joins
+    // whatever tx the repository/JdbcClient opens on its own.
     public PaymentStatusResponse getPaymentStatus(String firebaseUid, String orderCode) {
         AuthenticatedUser user = identityApi.requireActiveUser(firebaseUid);
-        OrderPaymentRow row = jdbcClient.sql("""
-                SELECT id, order_code, user_id, payment_method, payment_status, total_amount
-                FROM orders
-                WHERE order_code = :orderCode
-                """)
-                .param("orderCode", orderCode)
-                .query((rs, rowNum) -> new OrderPaymentRow(
-                        rs.getLong("id"),
-                        rs.getString("order_code"),
-                        rs.getObject("user_id", Long.class),
-                        PaymentMethod.valueOf(rs.getString("payment_method")),
-                        PaymentStatus.valueOf(rs.getString("payment_status")),
-                        rs.getBigDecimal("total_amount")
-                ))
-                .optional()
-                .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
+        OrderPaymentRow row = loadOrderPaymentRow(orderCode);
 
         boolean isPrivileged = "STAFF".equals(user.role()) || "ADMIN".equals(user.role());
         if (!isPrivileged && (row.userId() == null || !row.userId().equals(user.id()))) {
             throw new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.");
+        }
+
+        if (row.paymentMethod() == PaymentMethod.SEPAY
+                && row.paymentStatus() == PaymentStatus.UNPAID
+                && sePayOrderStatusClient != null) {
+            reconcileWithSePay(row.orderCode());
+            row = loadOrderPaymentRow(orderCode);
         }
 
         Instant paidAt = paymentTransactionRepository
@@ -189,6 +231,59 @@ public class PaymentService implements PaymentApi {
                 row.totalAmount(),
                 paidAt
         );
+    }
+
+    private OrderPaymentRow loadOrderPaymentRow(String orderCode) {
+        return jdbcClient.sql("""
+                SELECT id, order_code, user_id, payment_method, payment_status, total_amount
+                FROM orders
+                WHERE order_code = :orderCode
+                """)
+                .param("orderCode", orderCode)
+                .query((rs, rowNum) -> new OrderPaymentRow(
+                        rs.getLong("id"),
+                        rs.getString("order_code"),
+                        rs.getObject("user_id", Long.class),
+                        PaymentMethod.valueOf(rs.getString("payment_method")),
+                        PaymentStatus.valueOf(rs.getString("payment_status")),
+                        rs.getBigDecimal("total_amount")
+                ))
+                .optional()
+                .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
+    }
+
+    private void reconcileWithSePay(String orderCode) {
+        Instant now = Instant.now(clock);
+        Instant last = sePayLastCheckByOrderCode.get(orderCode);
+        if (last != null && now.isBefore(last.plusSeconds(SEPAY_RECONCILE_THROTTLE_SECONDS))) {
+            return;
+        }
+        sePayLastCheckByOrderCode.put(orderCode, now);
+
+        Optional<SePayOrderStatusClient.SePayOrderSnapshot> snapshotOpt;
+        try {
+            snapshotOpt = sePayOrderStatusClient.fetchOrderDetail(orderCode);
+        } catch (Exception ex) {
+            log.warn("SePay order status check failed orderCode={} status={}", orderCode, ex.getMessage());
+            return;
+        }
+        if (snapshotOpt == null || snapshotOpt.isEmpty()) {
+            return;
+        }
+        SePayOrderStatusClient.SePayOrderSnapshot snapshot = snapshotOpt.get();
+        if (!"CAPTURED".equalsIgnoreCase(snapshot.orderStatus()) || snapshot.amount() == null) {
+            return;
+        }
+        if (snapshot.providerTxId() == null || snapshot.providerTxId().isBlank()) {
+            return;
+        }
+        Runnable reconcile = () -> processVerifiedWebhook(
+                snapshot.rawPayload(), orderCode, snapshot.providerTxId(), null, "PAID", snapshot.amount());
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> reconcile.run());
+        } else {
+            reconcile.run();
+        }
     }
 
     @Transactional

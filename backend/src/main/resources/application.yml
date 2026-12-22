@@ -69,6 +69,7 @@ app:
     # No default on purpose: prod must provide SEPAY_SECRET_KEY. Dev profile supplies a local default.
     secret-key: ${SEPAY_SECRET_KEY}
     checkout-url: ${SEPAY_CHECKOUT_URL:https://pay-sandbox.sepay.vn/v1/checkout/init}
+    api-base-url: ${SEPAY_API_BASE_URL:}
     webhook-tolerance-seconds: ${SEPAY_WEBHOOK_TOLERANCE_SECONDS:300}
     checkout-ttl-minutes: ${SEPAY_CHECKOUT_TTL_MINUTES:30}
   voice:
