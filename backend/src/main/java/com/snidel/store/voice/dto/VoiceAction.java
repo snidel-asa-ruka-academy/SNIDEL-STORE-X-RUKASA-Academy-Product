@@ -20,14 +20,43 @@ public record VoiceAction(
         String imageUrl,
         BigDecimal unitPrice,
         Integer quantity,
-        Integer availableStock
+        Integer availableStock,
+        String editionCode,
+        String categorySlug,
+        BigDecimal maxPrice,
+        String sort,
+        String searchQuery
 ) {
+
+    public VoiceAction(
+            String type,
+            String slug,
+            String productName,
+            Long productId,
+            Long variantId,
+            String sku,
+            String colorName,
+            String colorHex,
+            String size,
+            String imageUrl,
+            BigDecimal unitPrice,
+            Integer quantity,
+            Integer availableStock
+    ) {
+        this(type, slug, productName, productId, variantId, sku, colorName, colorHex,
+                size, imageUrl, unitPrice, quantity, availableStock, null, null, null, null, null);
+    }
 
     public static VoiceAction openProduct(ProductSummaryResponse product) {
         return new VoiceAction(
                 "OPEN_PRODUCT",
                 product.slug(),
                 product.name(),
+                null,
+                null,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -61,7 +90,42 @@ public record VoiceAction(
                 product.primaryImageUrl(),
                 variant.price(),
                 clamped,
-                variant.stock()
+                variant.stock(),
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+    }
+
+    public static VoiceAction filterCatalog(
+            String editionCode,
+            String categorySlug,
+            BigDecimal maxPrice,
+            String size,
+            String sort,
+            String searchQuery
+    ) {
+        return new VoiceAction(
+                "FILTER_CATALOG",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                size,
+                null,
+                null,
+                null,
+                null,
+                editionCode,
+                categorySlug,
+                maxPrice,
+                sort,
+                searchQuery
         );
     }
 }

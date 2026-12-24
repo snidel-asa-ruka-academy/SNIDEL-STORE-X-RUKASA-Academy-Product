@@ -5,6 +5,13 @@ import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
+import com.snidel.store.identity.api.AuthenticatedUser;
+import com.snidel.store.identity.api.IdentityApi;
+import com.snidel.store.order.domain.OrderStatus;
+import com.snidel.store.order.entity.Order;
+import com.snidel.store.order.entity.OrderItem;
+import com.snidel.store.order.repository.OrderItemRepository;
+import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.shared.config.SecurityConfig;
 import com.snidel.store.shared.exception.GlobalExceptionHandler;
 import com.snidel.store.shared.exception.ServiceUnavailableException;
@@ -16,9 +23,13 @@ import com.snidel.store.voice.service.VoiceCatalogContextService;
 import com.snidel.store.voice.service.VoiceRateLimiter;
 import com.snidel.store.voice.service.VoiceStylistService;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -40,7 +51,9 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -90,6 +103,15 @@ class VoiceControllerTest {
 
     @MockitoBean
     private VoiceRateLimiter rateLimiter;
+
+    @MockitoBean
+    private OrderRepository orderRepository;
+
+    @MockitoBean
+    private OrderItemRepository orderItemRepository;
+
+    @MockitoBean
+    private IdentityApi identityApi;
 
     private StreamingResponseBody fakeMp3() {
         return outputStream -> outputStream.write(new byte[]{0x49, 0x44, 0x33, 0x00});
@@ -299,6 +321,8 @@ class VoiceControllerTest {
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.hamcrest.Matchers.containsString("X-Voice-Products")))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        org.hamcrest.Matchers.containsString("X-Voice-Outfit")))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.hamcrest.Matchers.containsString("X-Voice-Action")))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.hamcrest.Matchers.containsString("Retry-After")));
@@ -337,6 +361,152 @@ class VoiceControllerTest {
         assertThat(actionJson).doesNotContain("\"colorHex\":null");
         assertThat(productsHeader).doesNotContain("+");
         assertThat(actionHeader).doesNotContain("+");
+    }
+
+    private void stubCatalogWithTweedAndVay() {
+        ProductSummaryResponse tweed = tweedProduct();
+        ProductSummaryResponse vay = new ProductSummaryResponse(
+                12L, "Váy hoa nhí", "vay-hoa-nhi", "Váy", "1023", null,
+                new BigDecimal("2590000"), "https://example.com/vay.jpg", true, CatalogStatus.ACTIVE);
+        var page = new com.snidel.store.shared.dto.PageResponse<>(
+                List.of(tweed, vay),
+                new com.snidel.store.shared.dto.PageMeta(0, 20, 1, 2, false));
+        when(catalogApi.listAdminProducts(any())).thenReturn(page);
+
+        ProductVariantResponse vayVariant = new ProductVariantResponse(
+                201L, "SKU-VAY-M", "Ivory", "#F5F0E6", "M",
+                new BigDecimal("2590000"), null, 4, CatalogStatus.ACTIVE);
+        var tweedDetail = new ProductDetailResponse(
+                11L, "Áo tweed greige", "ao-tweed-greige", null, "1023", null,
+                null, null, new BigDecimal("3490000"), CatalogStatus.ACTIVE,
+                List.of(tweedVariant()), List.of());
+        var vayDetail = new ProductDetailResponse(
+                12L, "Váy hoa nhí", "vay-hoa-nhi", null, "1023", null,
+                null, null, new BigDecimal("2590000"), CatalogStatus.ACTIVE,
+                List.of(vayVariant), List.of());
+        when(catalogApi.findPublicProductBySlug("ao-tweed-greige")).thenReturn(Optional.of(tweedDetail));
+        when(catalogApi.findPublicProductBySlug("vay-hoa-nhi")).thenReturn(Optional.of(vayDetail));
+        when(catalogApi.findPublicProductBySlug(any())).thenAnswer(invocation -> {
+            String slug = invocation.getArgument(0);
+            if ("ao-tweed-greige".equals(slug)) {
+                return Optional.of(tweedDetail);
+            }
+            if ("vay-hoa-nhi".equals(slug)) {
+                return Optional.of(vayDetail);
+            }
+            return Optional.empty();
+        });
+    }
+
+    @Test
+    void chatTts_withOutfit_returnsUrlEncodedOutfitHeader() throws Exception {
+        stubCatalogWithTweedAndVay();
+        when(llmClient.chatStructured(eq("Phối đồ giúp mình với"), any(), any(), any()))
+                .thenReturn(new GeminiLlmClient.LlmVoiceResult(
+                        "Mình gợi ý set áo tweed cùng váy hoa nhí cho bạn nhé.",
+                        List.of("ao-tweed-greige", "vay-hoa-nhi"),
+                        null,
+                        "M",
+                        new GeminiLlmClient.OutfitIntent(
+                                "Set thanh lịch", "Tông màu hài hòa",
+                                List.of("ao-tweed-greige", "vay-hoa-nhi"), "M")));
+        when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
+
+        String body = "{\"text\":\"Phối đồ giúp mình với\"}";
+        var result = mockMvc.perform(post("/api/v1/voice/chat-tts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String outfitHeader = result.getResponse().getHeader("X-Voice-Outfit");
+        assertThat(outfitHeader).isNotNull();
+        assertThat(outfitHeader).doesNotContain("+");
+        String outfitJson = URLDecoder.decode(outfitHeader, StandardCharsets.UTF_8);
+        assertThat(outfitJson).contains("\"title\":\"Set thanh lịch\"");
+        assertThat(outfitJson).contains("\"reason\":\"Tông màu hài hòa\"");
+        assertThat(outfitJson).contains("\"slug\":\"ao-tweed-greige\"");
+        assertThat(outfitJson).contains("\"slug\":\"vay-hoa-nhi\"");
+        assertThat(outfitJson).contains("\"selectedVariantId\":101");
+        assertThat(outfitJson).contains("\"variantId\":101");
+        assertThat(outfitJson).contains("\"stock\":5");
+    }
+
+    @Test
+    void stylist_withOutfit_returnsOutfitHeader() throws Exception {
+        stubCatalogWithTweedAndVay();
+        when(sttOrchestrator.transcribe(any(), eq("audio/webm")))
+                .thenReturn(new SttFallbackOrchestrator.SttResult("Phối đồ giúp mình với", "deepgram"));
+        when(llmClient.chatStructured(eq("Phối đồ giúp mình với"), any(), any(), any()))
+                .thenReturn(new GeminiLlmClient.LlmVoiceResult(
+                        "Mình gợi ý set áo tweed cùng váy hoa nhí cho bạn nhé.",
+                        List.of("ao-tweed-greige", "vay-hoa-nhi"),
+                        null,
+                        "M",
+                        new GeminiLlmClient.OutfitIntent(
+                                "Set thanh lịch", "Tông màu hài hòa",
+                                List.of("ao-tweed-greige", "vay-hoa-nhi"), "M")));
+        when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
+        MockMultipartFile audio = new MockMultipartFile(
+                "audio", "voice.webm", "audio/webm",
+                "fake-audio-bytes".getBytes(StandardCharsets.UTF_8));
+
+        var result = mockMvc.perform(multipart("/api/v1/voice/voice-tts").file(audio))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String outfitHeader = result.getResponse().getHeader("X-Voice-Outfit");
+        assertThat(outfitHeader).isNotNull();
+        String outfitJson = URLDecoder.decode(outfitHeader, StandardCharsets.UTF_8);
+        assertThat(outfitJson).contains("\"slug\":\"ao-tweed-greige\"");
+        assertThat(outfitJson).contains("\"variantId\":201");
+    }
+
+    @Test
+    void chatTts_withJwt_passesFirebaseUidAndAppendsPurchaseHistory() throws Exception {
+        stubCatalogWithTweed();
+        when(identityApi.requireActiveUser("uid-controller")).thenReturn(
+                new AuthenticatedUser(9L, "uid-controller", "private@example.com", "Khách", "CUSTOMER", false));
+        Order order = Order.builder()
+                .orderCode("ORD-9")
+                .userId(9L)
+                .guestEmail("private@example.com")
+                .guestPhone("0911222333")
+                .status(OrderStatus.COMPLETED)
+                .recipientName("Khách")
+                .recipientPhone("0911222333")
+                .shippingAddressSnapshot("Địa chỉ riêng tư")
+                .build();
+        order.setId(900L);
+        when(orderRepository.findByUserIdOrderByCreatedAtDesc(eq(9L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(order), PageRequest.of(0, 5), 1));
+        OrderItem item = OrderItem.builder()
+                .orderId(900L).productId(11L).variantId(101L)
+                .productNameSnapshot("Áo tweed greige").skuSnapshot("SKU-TWEED-M")
+                .colorSnapshot("Greige").sizeSnapshot("M")
+                .unitPrice(new BigDecimal("3490000")).quantity(1)
+                .lineTotal(new BigDecimal("3490000")).build();
+        item.setId(901L);
+        when(orderItemRepository.findByOrderIdIn(any())).thenReturn(List.of(item));
+        when(llmClient.chatStructured(any(), any(), any(), any()))
+                .thenReturn(llmResult("Bạn tham khảo set này nhé.", List.of(), null));
+        when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
+
+        String body = "{\"text\":\"Gợi ý theo gu của mình\"}";
+        mockMvc.perform(post("/api/v1/voice/chat-tts")
+                        .with(jwt().jwt(token -> token.subject("uid-controller")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk());
+
+        verify(identityApi).requireActiveUser("uid-controller");
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).chatStructured(any(), any(), any(), promptCaptor.capture());
+        String prompt = promptCaptor.getValue();
+        assertThat(prompt).contains("Áo tweed greige (Greige, M)");
+        assertThat(prompt).doesNotContain("private@example.com");
+        assertThat(prompt).doesNotContain("0911222333");
+        assertThat(prompt).doesNotContain("Địa chỉ riêng tư");
     }
 
     @Test

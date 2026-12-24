@@ -12,6 +12,7 @@ import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,15 +32,59 @@ public class GeminiLlmClient {
             Long variantId,
             String colorName,
             String size,
-            Integer quantity
+            Integer quantity,
+            String editionCode,
+            String categorySlug,
+            BigDecimal maxPrice,
+            String sort,
+            String searchQuery
     ) {
+        public VoiceActionIntent(
+                String type,
+                String slug,
+                Long variantId,
+                String colorName,
+                String size,
+                Integer quantity
+        ) {
+            this(type, slug, variantId, colorName, size, quantity, null, null, null, null, null);
+        }
+    }
+
+    public record OutfitIntent(
+            String title,
+            String reason,
+            List<String> slugs,
+            String recommendedSize
+    ) {
+        public OutfitIntent {
+            slugs = slugs == null ? List.of() : List.copyOf(slugs);
+        }
     }
 
     public record LlmVoiceResult(
             String reply,
             List<String> recommendedSlugs,
-            VoiceActionIntent action
+            VoiceActionIntent action,
+            String recommendedSize,
+            OutfitIntent outfit
     ) {
+        public LlmVoiceResult {
+            recommendedSlugs = recommendedSlugs == null ? List.of() : List.copyOf(recommendedSlugs);
+        }
+
+        public LlmVoiceResult(String reply, List<String> recommendedSlugs, VoiceActionIntent action) {
+            this(reply, recommendedSlugs, action, null, null);
+        }
+
+        public LlmVoiceResult(
+                String reply,
+                List<String> recommendedSlugs,
+                VoiceActionIntent action,
+                String recommendedSize
+        ) {
+            this(reply, recommendedSlugs, action, recommendedSize, null);
+        }
     }
 
     private final VoiceProperties properties;
@@ -126,42 +171,118 @@ public class GeminiLlmClient {
             }
             String reply = replyNode.asString().trim();
 
-            List<String> recommendedSlugs = new ArrayList<>();
-            JsonNode slugsNode = root.get("recommendedSlugs");
-            if (slugsNode != null && slugsNode.isArray()) {
-                for (JsonNode node : slugsNode) {
-                    if (node != null && !node.isNull() && node.asString(null) != null) {
-                        String slug = node.asString().trim();
-                        if (!slug.isBlank()) {
-                            recommendedSlugs.add(slug);
-                        }
-                    }
-                }
+            List<String> recommendedSlugs = stringList(root.get("recommendedSlugs"));
+
+            String recommendedSize = textOrNull(root.get("recommendedSize"));
+            OutfitIntent outfit = parseOutfit(root);
+            if (recommendedSize == null && outfit != null) {
+                recommendedSize = outfit.recommendedSize();
             }
 
             VoiceActionIntent action = null;
             String actionType = textOrNull(root.get("actionType"));
-            String actionSlug = textOrNull(root.get("actionSlug"));
-            if (actionType != null && !"NONE".equalsIgnoreCase(actionType)
-                    && actionSlug != null && !actionSlug.isBlank()) {
-                Long variantId = longOrNull(root.get("actionVariantId"));
-                String colorName = textOrNull(root.get("actionColor"));
-                String size = textOrNull(root.get("actionSize"));
-                Integer quantity = intOrNull(root.get("actionQuantity"));
-                action = new VoiceActionIntent(
-                        actionType.trim().toUpperCase(Locale.ROOT),
-                        actionSlug.trim(),
-                        variantId,
-                        colorName,
-                        size,
-                        quantity
-                );
+            if (actionType != null && !"NONE".equalsIgnoreCase(actionType)) {
+                String type = actionType.trim().toUpperCase(Locale.ROOT);
+                String actionSlug = textOrNull(root.get("actionSlug"));
+                boolean filterAction = "FILTER_CATALOG".equals(type);
+                if (filterAction || actionSlug != null) {
+                    Long variantId = longOrNull(root.get("actionVariantId"));
+                    String colorName = textOrNull(root.get("actionColor"));
+                    String size = firstText(root, "actionSize", "filterSize");
+                    Integer quantity = intOrNull(root.get("actionQuantity"));
+                    String editionCode = firstText(root, "actionEditionCode", "filterEditionCode");
+                    String categorySlug = firstText(root, "actionCategorySlug", "filterCategorySlug");
+                    BigDecimal maxPrice = firstDecimal(root, "actionMaxPrice", "filterMaxPrice");
+                    String sort = firstText(root, "actionSort", "filterSort");
+                    String searchQuery = firstText(root, "actionSearchQuery", "filterSearchQuery");
+                    action = new VoiceActionIntent(
+                            type,
+                            actionSlug == null ? null : actionSlug.trim(),
+                            variantId,
+                            colorName,
+                            size,
+                            quantity,
+                            editionCode,
+                            categorySlug,
+                            maxPrice,
+                            sort,
+                            searchQuery
+                    );
+                }
             }
-            return new LlmVoiceResult(reply, recommendedSlugs, action);
+            return new LlmVoiceResult(reply, recommendedSlugs, action, recommendedSize, outfit);
         } catch (RuntimeException ex) {
             log.warn("Không đọc được JSON structured từ Gemini, dùng fallback text: {}", ex.getMessage());
             return new LlmVoiceResult(rawText, List.of(), null);
         }
+    }
+
+    private static OutfitIntent parseOutfit(JsonNode root) {
+        JsonNode outfitNode = root.get("outfit");
+        boolean nested = outfitNode != null && outfitNode.isObject();
+        JsonNode slugsNode = nested ? outfitNode.get("slugs") : null;
+        if (slugsNode == null && nested) {
+            slugsNode = outfitNode.get("items");
+        }
+        if (slugsNode == null) {
+            slugsNode = root.get("outfitSlugs");
+        }
+        List<String> slugs = stringList(slugsNode);
+        String title = nested ? textOrNull(outfitNode.get("title")) : null;
+        if (title == null) {
+            title = textOrNull(root.get("outfitTitle"));
+        }
+        String reason = nested ? textOrNull(outfitNode.get("reason")) : null;
+        if (reason == null) {
+            reason = textOrNull(root.get("outfitReason"));
+        }
+        String recommendedSize = nested ? textOrNull(outfitNode.get("recommendedSize")) : null;
+        if (recommendedSize == null) {
+            recommendedSize = textOrNull(root.get("outfitRecommendedSize"));
+        }
+        if (recommendedSize == null) {
+            recommendedSize = textOrNull(root.get("recommendedSize"));
+        }
+        if (slugs.isEmpty() && title == null && reason == null) {
+            return null;
+        }
+        return new OutfitIntent(title, reason, slugs, recommendedSize);
+    }
+
+    private static List<String> stringList(JsonNode node) {
+        if (node == null || node.isNull() || !node.isArray()) {
+            return List.of();
+        }
+        List<String> values = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (item != null && !item.isNull()) {
+                String value = item.asString(null);
+                if (value != null && !value.isBlank()) {
+                    values.add(value.trim());
+                }
+            }
+        }
+        return values;
+    }
+
+    private static String firstText(JsonNode root, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            String value = textOrNull(root.get(fieldName));
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    private static BigDecimal firstDecimal(JsonNode root, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            BigDecimal value = decimalOrNull(root.get(fieldName));
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private static String textOrNull(JsonNode node) {
@@ -174,6 +295,24 @@ public class GeminiLlmClient {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static BigDecimal decimalOrNull(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        if (node.isNumber()) {
+            return node.decimalValue();
+        }
+        String text = node.asString(null);
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return new BigDecimal(text.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static Long longOrNull(JsonNode node) {
@@ -242,24 +381,37 @@ public class GeminiLlmClient {
         schema.put("type", "OBJECT");
         List<String> fields = List.of(
                 "actionType", "actionSlug", "actionVariantId", "actionColor",
-                "actionSize", "actionQuantity", "recommendedSlugs", "reply"
+                "actionSize", "actionQuantity", "actionEditionCode", "actionCategorySlug",
+                "actionMaxPrice", "actionSort", "actionSearchQuery",
+                "recommendedSlugs", "recommendedSize", "outfitSlugs", "outfitTitle",
+                "outfitReason", "reply"
         );
         schema.put("required", fields);
         schema.put("propertyOrdering", fields);
 
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("actionType", describedProperty(typeProperty("STRING"),
-                "Đặt OPEN_PRODUCT khi khách đồng ý mở/xem sản phẩm cụ thể hoặc muốn mua nhưng chưa nêu rõ màu và size; đặt ADD_TO_CART khi khách đồng ý mua/thêm giỏ hàng và nêu rõ màu+size (hoặc sản phẩm chỉ có 1 biến thể còn hàng); đặt NONE khi chỉ hỏi tư vấn."));
+                "Đặt OPEN_PRODUCT khi khách đồng ý mở/xem sản phẩm cụ thể hoặc muốn mua nhưng chưa nêu rõ màu và size; đặt ADD_TO_CART khi khách đồng ý mua/thêm giỏ hàng và nêu rõ màu+size (hoặc sản phẩm chỉ có 1 biến thể còn hàng); đặt FILTER_CATALOG khi khách muốn lọc/tìm sản phẩm theo edition, danh mục, giá tối đa, size, cách sắp xếp hoặc từ khóa; đặt NONE khi chỉ hỏi tư vấn."));
         properties.put("actionSlug", describedProperty(nullableStringProperty(),
-                "Slug chính xác của sản phẩm trong danh sách khi actionType khác NONE, ngược lại null."));
+                "Slug chính xác của sản phẩm trong danh sách khi actionType là OPEN_PRODUCT hoặc ADD_TO_CART; null khi FILTER_CATALOG hoặc NONE."));
         properties.put("actionVariantId", describedProperty(nullableIntegerProperty(),
                 "ID biến thể chính xác trong danh sách khi actionType là ADD_TO_CART, ngược lại null."));
         properties.put("actionColor", describedProperty(nullableStringProperty(),
                 "Tên màu biến thể khi actionType là ADD_TO_CART, ngược lại null."));
         properties.put("actionSize", describedProperty(nullableStringProperty(),
-                "Size biến thể khi actionType là ADD_TO_CART, ngược lại null."));
+                "Size biến thể khi actionType là ADD_TO_CART hoặc size cần lọc khi actionType là FILTER_CATALOG, ngược lại null."));
         properties.put("actionQuantity", describedProperty(nullableIntegerProperty(),
                 "Số lượng >= 1 khi actionType là ADD_TO_CART, ngược lại null."));
+        properties.put("actionEditionCode", describedProperty(nullableStringProperty(),
+                "Mã edition cần lọc (ví dụ 1023 hoặc 1201) khi actionType là FILTER_CATALOG, ngược lại null."));
+        properties.put("actionCategorySlug", describedProperty(nullableStringProperty(),
+                "Slug danh mục cần lọc (ví dụ ao, vay, tui-xach...) khi actionType là FILTER_CATALOG, ngược lại null."));
+        properties.put("actionMaxPrice", describedProperty(nullableNumberProperty(),
+                "Giá tối đa bằng VND khi actionType là FILTER_CATALOG, ngược lại null."));
+        properties.put("actionSort", describedProperty(nullableStringProperty(),
+                "Cách sắp xếp khi actionType là FILTER_CATALOG (ví dụ createdAt,desc hoặc basePrice,asc), ngược lại null."));
+        properties.put("actionSearchQuery", describedProperty(nullableStringProperty(),
+                "Từ khóa tìm kiếm ngắn khi actionType là FILTER_CATALOG, ngược lại null."));
         Map<String, Object> recommendedSlugs = new LinkedHashMap<>();
         recommendedSlugs.put("type", "ARRAY");
         recommendedSlugs.put("items", typeProperty("STRING"));
@@ -267,11 +419,22 @@ public class GeminiLlmClient {
                 "0 đến 6 slug sản phẩm chính xác từ danh sách được nhắc tới hoặc gợi ý trong câu trả lời. "
                         + "Khi khách hỏi về cả bộ sưu tập hoặc gợi ý phối đồ rộng, trả 4-6 slug; "
                         + "khi khách hỏi một món cụ thể, trả 1-3 slug; không nhắc món nào thì để mảng rỗng."));
+        properties.put("recommendedSize", describedProperty(nullableStringProperty(),
+                "Size gợi ý cho khách (XS, S, M hoặc L) dựa trên bảng size SNIDEL và chiều cao/số đo trong ngữ cảnh; null nếu chưa đủ dữ kiện."));
+        Map<String, Object> outfitSlugs = new LinkedHashMap<>();
+        outfitSlugs.put("type", "ARRAY");
+        outfitSlugs.put("items", typeProperty("STRING"));
+        properties.put("outfitSlugs", describedProperty(outfitSlugs,
+                "2 đến 4 slug sản phẩm chính xác trong danh sách khi khách xin gợi ý phối đồ/set đồ; ngược lại mảng rỗng."));
+        properties.put("outfitTitle", describedProperty(nullableStringProperty(),
+                "Tên ngắn gọn cho set đồ gợi ý khi có outfitSlugs, ngược lại null."));
+        properties.put("outfitReason", describedProperty(nullableStringProperty(),
+                "Lý do phối set đồ thật ngắn gọn khi có outfitSlugs, ngược lại null."));
         properties.put("reply", describedProperty(typeProperty("STRING"),
                 "Lời nói ấm áp, tự nhiên bằng tiếng Việt có dấu, 2-4 câu, tối đa khoảng 85 từ, không Markdown, không emoji, không đọc slug hay ID."));
         @SuppressWarnings("unchecked")
         Map<String, Object> actionType = (Map<String, Object>) properties.get("actionType");
-        actionType.put("enum", List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART"));
+        actionType.put("enum", List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART", "FILTER_CATALOG"));
 
         schema.put("properties", properties);
         return schema;
@@ -298,6 +461,13 @@ public class GeminiLlmClient {
     private static Map<String, Object> nullableIntegerProperty() {
         Map<String, Object> property = new LinkedHashMap<>();
         property.put("type", "INTEGER");
+        property.put("nullable", true);
+        return property;
+    }
+
+    private static Map<String, Object> nullableNumberProperty() {
+        Map<String, Object> property = new LinkedHashMap<>();
+        property.put("type", "NUMBER");
         property.put("nullable", true);
         return property;
     }
@@ -342,19 +512,28 @@ public class GeminiLlmClient {
                 + "Khách thường nói qua giọng nói nên có thể có lỗi chính tả nhỏ; hãy nhẹ nhàng suy luận ý định từ ngữ cảnh "
                 + "(ví dụ 'tới cảnh đồ mà ASA' hiểu là muốn xem các món ASA), đừng nhắc lại lỗi gõ máy và đừng bắt khách lặp lại. "
                 + "Tránh lời chào máy móc kiểu 'Chào bạn, tại cửa hàng hiện có...'; hãy mở đầu bằng gợi ý thời trang cụ thể và ấm áp. "
-                + "Bạn phải trả về JSON đúng schema với các trường reply, recommendedSlugs, actionType, actionSlug, "
-                + "actionVariantId, actionColor, actionSize, actionQuantity. "
+                + "Bạn phải trả về JSON đúng schema với các trường reply, recommendedSlugs, recommendedSize, actionType, actionSlug, "
+                + "actionVariantId, actionColor, actionSize, actionQuantity, actionEditionCode, actionCategorySlug, actionMaxPrice, "
+                + "actionSort, actionSearchQuery, outfitSlugs, outfitTitle, outfitReason. "
                 + "Trường reply: văn nói ấm áp, tự nhiên bằng tiếng Việt có dấu, 2-4 câu, tối đa khoảng 85 từ, không Markdown, "
                 + "không emoji, không bao giờ đọc slug hay mã ID thành tiếng. "
                 + "Trường recommendedSlugs: 0-6 slug chính xác từ danh sách sản phẩm cho các sản phẩm được nhắc tới hoặc gợi ý. "
                 + "Khi khách hỏi về cả bộ sưu tập hoặc xin gợi ý phối đồ rộng, trả 4-6 slug; "
                 + "khi khách hỏi một món cụ thể, trả 1-3 slug; không nhắc món nào thì để mảng rỗng. "
+                + "Tư vấn size thông minh: dùng bảng size SNIDEL XS/S/M/L và hướng dẫn dáng/độ dài váy theo chiều cao 1m50-1m75 "
+                + "có trong ngữ cảnh để điền recommendedSize (XS, S, M hoặc L) khi khách cho chiều cao, số đo hoặc hỏi nên mặc size gì; "
+                + "nếu thiếu chiều cao hãy hỏi ngắn gọn một câu, không bịa số đo ngoài bảng. "
+                + "Khi khách xin gợi ý phối đồ hoặc set đồ, điền outfitSlugs gồm 2-4 slug chính xác từ danh sách sản phẩm, "
+                + "kèm outfitTitle, outfitReason và recommendedSize cho set đồ; khi không phối đồ thì outfitSlugs là mảng rỗng và outfitTitle/outfitReason là null. "
                 + "Đặt actionType là OPEN_PRODUCT kèm actionSlug chỉ khi khách đồng ý rõ hoặc yêu cầu mở/xem một sản phẩm cụ thể, "
                 + "hoặc muốn mua/thêm vào giỏ mà chưa nêu rõ màu và size. "
                 + "Đặt actionType là ADD_TO_CART kèm actionSlug và actionVariantId hoặc actionColor/actionSize/actionQuantity "
                 + "chỉ khi khách đồng ý mua/thêm vào giỏ và nêu rõ màu và size, hoặc sản phẩm chỉ có đúng 1 biến thể còn hàng. "
+                + "Đặt actionType là FILTER_CATALOG khi khách muốn lọc hoặc tìm sản phẩm theo edition, danh mục, giá tối đa, size, cách sắp xếp hoặc từ khóa; "
+                + "khi đó điền các trường actionEditionCode, actionCategorySlug, actionMaxPrice, actionSize, actionSort, actionSearchQuery phù hợp và để actionSlug null. "
                 + "Trong mọi trường hợp còn lại đặt actionType là NONE. "
-                + "Chỉ nhắc tới sản phẩm, giá và tình trạng còn hàng lấy từ danh sách thật bên dưới, không bịa thêm thông tin. "
+                + "Chỉ nhắc tới sản phẩm, giá và tình trạng còn hàng lấy từ danh sách thật bên dưới, không bịa thêm sản phẩm, biến thể, tồn kho hay giá. "
+                + "Nếu ngữ cảnh có lịch sử mua hàng gần nhất, chỉ dùng để tham khảo gu và size; tuyệt đối không nhắc lại hay suy diễn thông tin cá nhân, đơn hàng, email, số điện thoại hay địa chỉ. "
                 + "Nếu khách hỏi ngoài thời trang, hãy nhẹ nhàng kéo lại chủ đề váy, áo và phụ kiện SNIDEL. "
                 + "Ngữ cảnh sản phẩm thật:\n" + catalogContext;
     }

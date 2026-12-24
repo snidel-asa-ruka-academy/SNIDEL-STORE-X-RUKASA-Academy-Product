@@ -25,6 +25,19 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class VoiceCatalogContextService {
 
+    private static final String SIZE_FIT_GUIDANCE = """
+            Hướng dẫn chọn size chuẩn SNIDEL (form nữ chuẩn, độ co giãn tùy chất liệu; nếu phân vân giữa hai size hãy ưu tiên size lớn hơn cho dáng suông hoặc size nhỏ hơn cho dáng ôm):
+            - XS: ngực 78-82 cm, eo 58-62 cm, hông 84-88 cm, phù hợp chiều cao 1m50-1m56.
+            - S: ngực 82-86 cm, eo 62-66 cm, hông 88-92 cm, phù hợp chiều cao 1m55-1m62.
+            - M: ngực 86-90 cm, eo 66-70 cm, hông 92-96 cm, phù hợp chiều cao 1m60-1m68.
+            - L: ngực 90-96 cm, eo 70-76 cm, hông 96-102 cm, phù hợp chiều cao 1m66-1m75.
+            Gợi ý dáng và độ dài váy theo chiều cao:
+            - 1m50-1m57: chọn XS/S; váy ngắn hoặc đầm trên/ngang gối (dài khoảng 82-95 cm), áo lửng hoặc cardigan dáng ngắn để tôn chân.
+            - 1m58-1m65: chọn S/M; đầm midi dài qua gối đến bắp chân (dài khoảng 100-115 cm), ưu tiên chiết eo cao.
+            - 1m66-1m75: chọn M/L; đầm midi dài hoặc maxi (dài khoảng 115-130 cm), trench coat dài và chân váy dài tạo tỉ lệ cân đối.
+            Khi khách cho chiều cao và số đo, hãy đối chiếu bảng trên để gợi ý size cụ thể và nêu ngắn gọn lý do vừa vặn; không bịa số đo ngoài bảng.
+            """;
+
     public record CatalogSnapshot(
             String promptContext,
             Map<String, ProductSummaryResponse> productsBySlug,
@@ -65,7 +78,8 @@ public class VoiceCatalogContextService {
 
             if (active.isEmpty()) {
                 return new CatalogSnapshot(
-                        "Hiện chưa có sản phẩm nào đang bán. Hãy tư vấn chung về bộ sưu tập SNIDEL và mời khách xem cửa hàng.",
+                        "Hiện chưa có sản phẩm nào đang bán. Hãy tư vấn chung về bộ sưu tập SNIDEL và mời khách xem cửa hàng.\n\n"
+                                + SIZE_FIT_GUIDANCE,
                         Map.of(),
                         Map.of()
                 );
@@ -109,11 +123,14 @@ public class VoiceCatalogContextService {
                     builder.append(" | Biến thể còn hàng: ").append(String.join("; ", inStockVariantTexts));
                 }
             }
+            builder.append(System.lineSeparator()).append(System.lineSeparator())
+                    .append(SIZE_FIT_GUIDANCE);
             return new CatalogSnapshot(builder.toString(), productsBySlug, variantsBySlug);
         } catch (RuntimeException ex) {
             log.warn("Không tải được catalog cho voice grounding: {}", ex.getMessage());
             return new CatalogSnapshot(
-                    "Chưa tải được danh sách sản phẩm thật. Hãy tư vấn chung, tuyệt đối không bịa tên sản phẩm hay giá.",
+                    "Chưa tải được danh sách sản phẩm thật. Hãy tư vấn chung, tuyệt đối không bịa tên sản phẩm hay giá.\n\n"
+                            + SIZE_FIT_GUIDANCE,
                     Map.of(),
                     Map.of()
             );

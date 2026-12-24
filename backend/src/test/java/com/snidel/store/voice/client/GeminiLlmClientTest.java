@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -88,14 +89,19 @@ class GeminiLlmClientTest {
         Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
         List<String> fields = List.of(
                 "actionType", "actionSlug", "actionVariantId", "actionColor",
-                "actionSize", "actionQuantity", "recommendedSlugs", "reply");
+                "actionSize", "actionQuantity", "actionEditionCode", "actionCategorySlug",
+                "actionMaxPrice", "actionSort", "actionSearchQuery",
+                "recommendedSlugs", "recommendedSize", "outfitSlugs", "outfitTitle",
+                "outfitReason", "reply");
         assertThat(schema.get("required")).isEqualTo(fields);
         assertThat(schema.get("propertyOrdering")).isEqualTo(fields);
         assertThat(((List<?>) schema.get("propertyOrdering")).indexOf("actionType"))
                 .isLessThan(((List<?>) schema.get("propertyOrdering")).indexOf("reply"));
         assertThat(properties.keySet()).contains(
-                "reply", "recommendedSlugs", "actionType", "actionSlug",
-                "actionVariantId", "actionColor", "actionSize", "actionQuantity");
+                "reply", "recommendedSlugs", "recommendedSize", "actionType", "actionSlug",
+                "actionVariantId", "actionColor", "actionSize", "actionQuantity",
+                "actionEditionCode", "actionCategorySlug", "actionMaxPrice", "actionSort",
+                "actionSearchQuery", "outfitSlugs", "outfitTitle", "outfitReason");
         properties.values().forEach(property -> {
             @SuppressWarnings("unchecked")
             Map<String, Object> propertySchema = (Map<String, Object>) property;
@@ -104,7 +110,56 @@ class GeminiLlmClientTest {
         });
         @SuppressWarnings("unchecked")
         Map<String, Object> actionType = (Map<String, Object>) properties.get("actionType");
-        assertThat(actionType.get("enum")).isEqualTo(List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART"));
+        assertThat(actionType.get("enum")).isEqualTo(List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART", "FILTER_CATALOG"));
+    }
+
+    @Test
+    void parseStructuredJson_filterCatalogActionAndOutfit() {
+        GeminiLlmClient client = client();
+        String json = "{\"reply\":\"Set đồ này hợp với bạn ạ.\","
+                + "\"recommendedSlugs\":[\"ao-tweed\",\"vay-hoa\"],"
+                + "\"recommendedSize\":\"M\","
+                + "\"outfitSlugs\":[\"ao-tweed\",\"vay-hoa\"],"
+                + "\"outfitTitle\":\"Set thanh lịch\","
+                + "\"outfitReason\":\"Tông màu hài hòa\","
+                + "\"actionType\":\"FILTER_CATALOG\","
+                + "\"actionSlug\":null,"
+                + "\"actionEditionCode\":\"1023\","
+                + "\"actionCategorySlug\":\"vay\","
+                + "\"actionMaxPrice\":1500000,"
+                + "\"actionSize\":\"M\","
+                + "\"actionSort\":\"basePrice,asc\","
+                + "\"actionSearchQuery\":\"midi\"}";
+        GeminiLlmClient.LlmVoiceResult result = client.parseLlmVoiceResult(json);
+        assertThat(result.recommendedSize()).isEqualTo("M");
+        assertThat(result.outfit()).isNotNull();
+        assertThat(result.outfit().title()).isEqualTo("Set thanh lịch");
+        assertThat(result.outfit().reason()).isEqualTo("Tông màu hài hòa");
+        assertThat(result.outfit().slugs()).containsExactly("ao-tweed", "vay-hoa");
+        assertThat(result.outfit().recommendedSize()).isEqualTo("M");
+        assertThat(result.action()).isNotNull();
+        assertThat(result.action().type()).isEqualTo("FILTER_CATALOG");
+        assertThat(result.action().slug()).isNull();
+        assertThat(result.action().editionCode()).isEqualTo("1023");
+        assertThat(result.action().categorySlug()).isEqualTo("vay");
+        assertThat(result.action().maxPrice()).isEqualByComparingTo(new BigDecimal("1500000"));
+        assertThat(result.action().size()).isEqualTo("M");
+        assertThat(result.action().sort()).isEqualTo("basePrice,asc");
+        assertThat(result.action().searchQuery()).isEqualTo("midi");
+    }
+
+    @Test
+    void parseStructuredJson_nestedOutfitObjectSupported() {
+        GeminiLlmClient client = client();
+        String json = "{\"reply\":\"Mình gợi ý set này nhé.\",\"outfit\":{"
+                + "\"slugs\":[\"ao-tweed\",\"vay-hoa\"],\"title\":\"Set dịu dàng\","
+                + "\"reason\":\"Hợp dáng\",\"recommendedSize\":\"S\"}}";
+        GeminiLlmClient.LlmVoiceResult result = client.parseLlmVoiceResult(json);
+        assertThat(result.outfit()).isNotNull();
+        assertThat(result.outfit().slugs()).containsExactly("ao-tweed", "vay-hoa");
+        assertThat(result.outfit().title()).isEqualTo("Set dịu dàng");
+        assertThat(result.outfit().recommendedSize()).isEqualTo("S");
+        assertThat(result.recommendedSize()).isEqualTo("S");
     }
 
     @Test
@@ -121,6 +176,14 @@ class GeminiLlmClientTest {
         assertThat(prompt).contains("0-6");
         assertThat(prompt).contains("OPEN_PRODUCT");
         assertThat(prompt).contains("ADD_TO_CART");
+        assertThat(prompt).contains("FILTER_CATALOG");
+        assertThat(prompt).contains("XS, S, M hoặc L");
+        assertThat(prompt).containsPattern("1m50|1m58");
+        assertThat(prompt).contains("recommendedSize");
+        assertThat(prompt).contains("2-4 slug");
+        assertThat(prompt).contains("outfitSlugs");
+        assertThat(prompt).contains("actionMaxPrice");
+        assertThat(prompt).contains("thông tin cá nhân");
         assertThat(prompt).contains("NONE");
         assertThat(prompt).contains("không bao giờ đọc slug");
     }
@@ -137,5 +200,11 @@ class GeminiLlmClientTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> reply = (Map<String, Object>) properties.get("reply");
         assertThat((String) reply.get("description")).contains("85 từ");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> outfitSlugs = (Map<String, Object>) properties.get("outfitSlugs");
+        assertThat((String) outfitSlugs.get("description")).contains("2 đến 4");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> recommendedSize = (Map<String, Object>) properties.get("recommendedSize");
+        assertThat((String) recommendedSize.get("description")).contains("XS");
     }
 }

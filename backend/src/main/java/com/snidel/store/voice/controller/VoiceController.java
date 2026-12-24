@@ -13,6 +13,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -77,11 +79,12 @@ public class VoiceController {
         );
     }
 
-    @PostMapping(value = "/stylist", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = {"/stylist", "/voice-tts"}, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<StreamingResponseBody> stylist(
             @RequestParam(value = "audio", required = false) MultipartFile audio,
             @RequestParam(value = "history", required = false) String historyJson,
             @RequestParam(value = "editionCode", required = false) String editionCode,
+            @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request
     ) throws IOException {
         rateLimiter.assertAllowed(clientIp(request));
@@ -97,7 +100,7 @@ public class VoiceController {
         List<VoiceHistoryMessage> history = parseHistory(historyJson);
         byte[] audioBytes = audio.getBytes();
         VoiceStylistService.VoiceTurnResult result = stylistService.processAudio(
-                audioBytes, audio.getContentType(), history, editionCode);
+                audioBytes, audio.getContentType(), history, editionCode, firebaseUid(jwt));
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("audio/mpeg"));
@@ -109,6 +112,9 @@ public class VoiceController {
         if (result.products() != null && !result.products().isEmpty()) {
             headers.set("X-Voice-Products", encodeHeader(jsonMapper.writeValueAsString(result.products())));
         }
+        if (result.outfit() != null) {
+            headers.set("X-Voice-Outfit", encodeHeader(jsonMapper.writeValueAsString(result.outfit())));
+        }
         if (result.action() != null) {
             headers.set("X-Voice-Action", encodeHeader(jsonMapper.writeValueAsString(result.action())));
         }
@@ -118,6 +124,7 @@ public class VoiceController {
     @PostMapping(value = "/chat-tts", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<StreamingResponseBody> chatTts(
             @RequestBody(required = false) VoiceChatRequest chatRequest,
+            @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request
     ) {
         rateLimiter.assertAllowed(clientIp(request));
@@ -127,7 +134,7 @@ public class VoiceController {
         }
 
         VoiceStylistService.VoiceTurnResult result = stylistService.processText(
-                chatRequest.text().trim(), chatRequest.history(), chatRequest.editionCode());
+                chatRequest.text().trim(), chatRequest.history(), chatRequest.editionCode(), firebaseUid(jwt));
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("audio/mpeg"));
@@ -136,10 +143,17 @@ public class VoiceController {
         if (result.products() != null && !result.products().isEmpty()) {
             headers.set("X-Voice-Products", encodeHeader(jsonMapper.writeValueAsString(result.products())));
         }
+        if (result.outfit() != null) {
+            headers.set("X-Voice-Outfit", encodeHeader(jsonMapper.writeValueAsString(result.outfit())));
+        }
         if (result.action() != null) {
             headers.set("X-Voice-Action", encodeHeader(jsonMapper.writeValueAsString(result.action())));
         }
         return ResponseEntity.ok().headers(headers).body(result.body());
+    }
+
+    private static String firebaseUid(Jwt jwt) {
+        return jwt == null ? null : jwt.getSubject();
     }
 
     private void assertAllowedAudioContentType(String contentType) {
