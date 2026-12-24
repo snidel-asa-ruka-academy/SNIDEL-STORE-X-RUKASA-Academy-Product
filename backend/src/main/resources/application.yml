@@ -82,7 +82,7 @@ app:
       cloudflare-base-url: ${CLOUDFLARE_BASE_URL:https://api.cloudflare.com/client/v4}
     llm:
       gemini-api-key: ${GEMINI_API_KEY:}
-      model: ${VOICE_LLM_MODEL:gemini-2.5-flash-lite}
+      model: ${VOICE_LLM_MODEL:gemini-3.5-flash-lite}
       base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
     tts:
       eleven-labs-api-key: ${ELEVENLABS_API_KEY:}

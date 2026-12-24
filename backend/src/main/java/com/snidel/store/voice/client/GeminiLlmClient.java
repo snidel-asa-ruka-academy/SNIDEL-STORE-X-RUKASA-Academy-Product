@@ -195,7 +195,7 @@ public class GeminiLlmClient {
                 ? "https://generativelanguage.googleapis.com/v1beta"
                 : properties.llm().baseUrl().trim();
         String model = properties.llm().model() == null || properties.llm().model().isBlank()
-                ? "gemini-2.5-flash-lite"
+                ? "gemini-3.5-flash-lite"
                 : properties.llm().model().trim();
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);

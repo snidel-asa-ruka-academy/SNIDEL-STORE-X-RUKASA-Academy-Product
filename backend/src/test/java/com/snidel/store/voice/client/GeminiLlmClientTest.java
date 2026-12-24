@@ -18,7 +18,7 @@ class GeminiLlmClientTest {
         VoiceProperties properties = new VoiceProperties(
                 true,
                 new VoiceProperties.Stt("dg", "", "", ""),
-                new VoiceProperties.Llm("test-key", "gemini-2.5-flash-lite", "https://example.com/v1"),
+                new VoiceProperties.Llm("test-key", "gemini-3.5-flash-lite", "https://example.com/v1"),
                 new VoiceProperties.Tts("tts-key")
         );
         VoiceCatalogContextService catalogContext = mock(VoiceCatalogContextService.class);

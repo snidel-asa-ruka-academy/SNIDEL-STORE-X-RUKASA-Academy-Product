@@ -97,7 +97,7 @@ public record VoiceProperties(
         @ConstructorBinding
         public Llm {
             geminiApiKey = nullToEmpty(geminiApiKey);
-            model = orDefault(model, "gemini-2.5-flash-lite");
+            model = orDefault(model, "gemini-3.5-flash-lite");
             baseUrl = orDefault(baseUrl, "https://generativelanguage.googleapis.com/v1beta");
         }
 
