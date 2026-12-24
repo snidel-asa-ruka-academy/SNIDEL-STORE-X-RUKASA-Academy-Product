@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -184,6 +185,45 @@ class VoiceStylistServiceTest {
         assertThat(result.products()).extracting(c -> c.slug())
                 .containsExactly("ao-tweed-greige", "vay-hoa-nhi");
         assertThat(result.action().type()).isEqualTo("OPEN_PRODUCT");
+    }
+
+    @Test
+    void processText_keepsUpToSixRecommendedCards() {
+        Map<String, ProductSummaryResponse> products = new LinkedHashMap<>();
+        List<String> slugs = List.of("ao-1", "ao-2", "vay-3", "vay-4", "tui-5", "giay-6");
+        for (int i = 0; i < slugs.size(); i++) {
+            String slug = slugs.get(i);
+            products.put(slug, product(i + 1L, "Món " + slug, slug));
+        }
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(products, Map.of()));
+        stubLlm(new GeminiLlmClient.LlmVoiceResult(
+                "Mình gợi ý sáu món trong bộ sưu tập để bạn xem nhé.",
+                slugs,
+                null));
+
+        VoiceStylistService.VoiceTurnResult result = service.processText("Gợi ý cả bộ sưu tập", List.of(), "1023");
+
+        assertThat(result.products()).extracting(c -> c.slug()).containsExactlyElementsOf(slugs);
+    }
+
+    @Test
+    void processText_actionProductPrependedWithinSixCardCap() {
+        Map<String, ProductSummaryResponse> products = new LinkedHashMap<>();
+        List<String> slugs = List.of("ao-1", "vay-2", "vay-3", "tui-4", "giay-5", "chan-vay-6");
+        for (int i = 0; i < slugs.size(); i++) {
+            String slug = slugs.get(i);
+            products.put(slug, product(i + 1L, "Món " + slug, slug));
+        }
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(products, Map.of()));
+        stubLlm(new GeminiLlmClient.LlmVoiceResult(
+                "Bạn xem chân váy sáu giúp mình nhé.",
+                List.of("ao-1", "vay-2", "vay-3", "tui-4", "giay-5"),
+                new GeminiLlmClient.VoiceActionIntent("OPEN_PRODUCT", "chan-vay-6", null, null, null, null)));
+
+        VoiceStylistService.VoiceTurnResult result = service.processText("Mở chân váy", List.of(), "1201");
+
+        assertThat(result.products()).extracting(c -> c.slug())
+                .containsExactly("chan-vay-6", "ao-1", "vay-2", "vay-3", "tui-4", "giay-5");
     }
 
     @Test

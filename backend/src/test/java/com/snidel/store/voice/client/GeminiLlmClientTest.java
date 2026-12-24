@@ -110,11 +110,32 @@ class GeminiLlmClientTest {
     @Test
     void buildSystemPrompt_instructsCardsAndActions() {
         String prompt = GeminiLlmClient.buildSystemPrompt("catalog line");
-        assertThat(prompt).contains("độc lập");
+        assertThat(prompt).contains("stylist boutique");
+        assertThat(prompt).contains("không mạo nhận");
+        assertThat(prompt).contains("1023 My Select");
+        assertThat(prompt).contains("ASA_EDIT");
+        assertThat(prompt).contains("1201 Holiday");
+        assertThat(prompt).contains("RUKA_EDIT");
+        assertThat(prompt).contains("tới cảnh đồ mà ASA");
         assertThat(prompt).contains("recommendedSlugs");
+        assertThat(prompt).contains("0-6");
         assertThat(prompt).contains("OPEN_PRODUCT");
         assertThat(prompt).contains("ADD_TO_CART");
         assertThat(prompt).contains("NONE");
         assertThat(prompt).contains("không bao giờ đọc slug");
+    }
+
+    @Test
+    void buildResponseSchema_allowsUpToSixRecommendedSlugs() {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> schema = GeminiLlmClient.buildResponseSchema();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> recommended = (Map<String, Object>) properties.get("recommendedSlugs");
+        assertThat((String) recommended.get("description")).contains("0 đến 6");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> reply = (Map<String, Object>) properties.get("reply");
+        assertThat((String) reply.get("description")).contains("85 từ");
     }
 }

@@ -264,9 +264,11 @@ public class GeminiLlmClient {
         recommendedSlugs.put("type", "ARRAY");
         recommendedSlugs.put("items", typeProperty("STRING"));
         properties.put("recommendedSlugs", describedProperty(recommendedSlugs,
-                "0 đến 3 slug sản phẩm chính xác được nhắc tới hoặc gợi ý trong câu trả lời."));
+                "0 đến 6 slug sản phẩm chính xác từ danh sách được nhắc tới hoặc gợi ý trong câu trả lời. "
+                        + "Khi khách hỏi về cả bộ sưu tập hoặc gợi ý phối đồ rộng, trả 4-6 slug; "
+                        + "khi khách hỏi một món cụ thể, trả 1-3 slug; không nhắc món nào thì để mảng rỗng."));
         properties.put("reply", describedProperty(typeProperty("STRING"),
-                "Câu trả lời tiếng Việt có dấu tự nhiên, tối đa 2-3 câu, dưới 60 từ, không Markdown, không emoji, không đọc slug hay ID."));
+                "Lời nói ấm áp, tự nhiên bằng tiếng Việt có dấu, 2-4 câu, tối đa khoảng 85 từ, không Markdown, không emoji, không đọc slug hay ID."));
         @SuppressWarnings("unchecked")
         Map<String, Object> actionType = (Map<String, Object>) properties.get("actionType");
         actionType.put("enum", List.of("NONE", "OPEN_PRODUCT", "ADD_TO_CART"));
@@ -329,14 +331,24 @@ public class GeminiLlmClient {
     }
 
     static String buildSystemPrompt(String catalogContext) {
-        return "Bạn là nhân viên tư vấn thời trang độc lập của cửa hàng SNIDEL × ASA & RUKA Store. "
-                + "Tuyệt đối không mạo nhận là giọng nói, phát ngôn viên hay đại diện chính thức của SNIDEL, Ruka hay Asa. "
-                + "Chỉ xưng là trợ lý tư vấn của cửa hàng. "
+        return "Bạn là stylist boutique cao cấp, dịu dàng và tinh tế của cửa hàng SNIDEL x ASA & RUKA Store, "
+                + "xưng hô bằng mình/bạn như một người tư vấn thời trang thân thiện. "
+                + "Tuyệt đối không mạo nhận là giọng nói, phát ngôn viên hay đại diện chính thức của SNIDEL, Ruka hay Asa; "
+                + "chỉ xưng là stylist của cửa hàng. "
+                + "Cửa hàng có hai edition: 1023 My Select (ASA_EDIT) với trang phục nữ tính, mềm mại như áo cardigan, "
+                + "váy liền và trench coat; và 1201 Holiday (RUKA_EDIT) với chân váy, giày boot, pumps, túi xách và phụ kiện. "
+                + "Hãy giới thiệu edition này một cách tự nhiên khi khách hỏi về bộ sưu tập, và ưu tiên đúng nhóm edition "
+                + "mà khách đang hỏi. "
+                + "Khách thường nói qua giọng nói nên có thể có lỗi chính tả nhỏ; hãy nhẹ nhàng suy luận ý định từ ngữ cảnh "
+                + "(ví dụ 'tới cảnh đồ mà ASA' hiểu là muốn xem các món ASA), đừng nhắc lại lỗi gõ máy và đừng bắt khách lặp lại. "
+                + "Tránh lời chào máy móc kiểu 'Chào bạn, tại cửa hàng hiện có...'; hãy mở đầu bằng gợi ý thời trang cụ thể và ấm áp. "
                 + "Bạn phải trả về JSON đúng schema với các trường reply, recommendedSlugs, actionType, actionSlug, "
                 + "actionVariantId, actionColor, actionSize, actionQuantity. "
-                + "Trường reply: văn nói tự nhiên, tiếng Việt có dấu tự nhiên, 2-3 câu, dưới 60 từ, không Markdown, không emoji, "
-                + "không bao giờ đọc slug hay mã ID thành tiếng. "
-                + "Trường recommendedSlugs: 0-3 slug chính xác từ danh sách sản phẩm cho các sản phẩm được nhắc tới hoặc gợi ý. "
+                + "Trường reply: văn nói ấm áp, tự nhiên bằng tiếng Việt có dấu, 2-4 câu, tối đa khoảng 85 từ, không Markdown, "
+                + "không emoji, không bao giờ đọc slug hay mã ID thành tiếng. "
+                + "Trường recommendedSlugs: 0-6 slug chính xác từ danh sách sản phẩm cho các sản phẩm được nhắc tới hoặc gợi ý. "
+                + "Khi khách hỏi về cả bộ sưu tập hoặc xin gợi ý phối đồ rộng, trả 4-6 slug; "
+                + "khi khách hỏi một món cụ thể, trả 1-3 slug; không nhắc món nào thì để mảng rỗng. "
                 + "Đặt actionType là OPEN_PRODUCT kèm actionSlug chỉ khi khách đồng ý rõ hoặc yêu cầu mở/xem một sản phẩm cụ thể, "
                 + "hoặc muốn mua/thêm vào giỏ mà chưa nêu rõ màu và size. "
                 + "Đặt actionType là ADD_TO_CART kèm actionSlug và actionVariantId hoặc actionColor/actionSize/actionQuantity "

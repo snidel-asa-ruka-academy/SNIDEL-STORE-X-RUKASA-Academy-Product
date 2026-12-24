@@ -26,7 +26,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class VoiceStylistService {
 
-    private static final int MAX_RECOMMENDED = 3;
+    private static final int MAX_RECOMMENDED = 6;
 
     private final SttFallbackOrchestrator sttOrchestrator;
     private final GeminiLlmClient llmClient;

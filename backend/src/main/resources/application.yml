@@ -86,6 +86,6 @@ app:
       base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
     tts:
       eleven-labs-api-key: ${ELEVENLABS_API_KEY:}
-      voice-id: ${ELEVENLABS_VOICE_ID:EXAVITQu4vr4xnSDxMaL}
+      voice-id: ${ELEVENLABS_VOICE_ID:pJN0JrgGn3lXPoDMQTIR}
       model-id: ${ELEVENLABS_MODEL_ID:eleven_flash_v2_5}
       base-url: ${ELEVENLABS_BASE_URL:https://api.elevenlabs.io/v1}
