@@ -94,5 +94,27 @@ class VoiceCatalogContextServiceTest {
 
         assertThat(snapshot.productsBySlug()).isEmpty();
         assertThat(snapshot.variantsBySlug()).isEmpty();
+        assertThat(snapshot.promptContext()).contains("Hướng dẫn bảo quản theo chất liệu");
+    }
+
+    @Test
+    void buildSnapshot_appendsCareGuideSection() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        ProductSummaryResponse tweed = product(11L, "Áo tweed greige", "ao-tweed-greige", "1023");
+        when(catalogApi.listAdminProducts(any())).thenReturn(new PageResponse<>(
+                List.of(tweed), new PageMeta(0, 20, 1, 1, false)));
+        when(catalogApi.findPublicProductBySlug("ao-tweed-greige")).thenReturn(Optional.of(detail(
+                "ao-tweed-greige",
+                List.of(variant(101L, "Greige", "M", 5, CatalogStatus.ACTIVE)))));
+
+        VoiceCatalogContextService service = new VoiceCatalogContextService(catalogApi);
+        String context = service.buildCatalogContext("1023");
+
+        assertThat(context).contains("Hướng dẫn bảo quản theo chất liệu");
+        assertThat(context).contains("Tweed:");
+        assertThat(context).contains("Len / wool / knit / cardigan / teddy:");
+        assertThat(context).contains("Dạ / coat / trench:");
+        assertThat(context).contains("Da / suede / boots / túi da:");
+        assertThat(context).contains("Cotton / tổng hợp (mặc định):");
     }
 }

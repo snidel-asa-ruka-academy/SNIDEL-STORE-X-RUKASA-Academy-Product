@@ -1,5 +1,6 @@
 package com.snidel.store.voice.service;
 
+import com.snidel.store.aftersales.service.CareGuideHelper;
 import com.snidel.store.catalog.api.CatalogApi;
 import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.dto.response.ProductDetailResponse;
@@ -112,7 +113,7 @@ public class VoiceCatalogContextService {
                 return new CatalogSnapshot(
                         "Hiện chưa có sản phẩm nào đang bán. Hãy tư vấn chung về bộ sưu tập SNIDEL và mời khách xem cửa hàng.\n\n"
                                 + voucherSection()
-                                + SIZE_FIT_GUIDANCE,
+                                + SIZE_FIT_GUIDANCE + careGuideSection(),
                         Map.of(),
                         Map.of()
                 );
@@ -163,18 +164,34 @@ public class VoiceCatalogContextService {
             }
             builder.append(System.lineSeparator()).append(System.lineSeparator())
                     .append(voucherSection())
-                    .append(SIZE_FIT_GUIDANCE);
+                    .append(SIZE_FIT_GUIDANCE)
+                    .append(careGuideSection());
             return new CatalogSnapshot(builder.toString(), productsBySlug, variantsBySlug);
         } catch (RuntimeException ex) {
             log.warn("Không tải được catalog cho voice grounding: {}", ex.getMessage());
             return new CatalogSnapshot(
                     "Chưa tải được danh sách sản phẩm thật. Hãy tư vấn chung, tuyệt đối không bịa tên sản phẩm hay giá.\n\n"
                             + voucherSection()
-                            + SIZE_FIT_GUIDANCE,
+                            + SIZE_FIT_GUIDANCE + careGuideSection(),
                     Map.of(),
                     Map.of()
             );
         }
+    }
+
+    private static String careGuideSection() {
+        StringBuilder builder = new StringBuilder();
+        builder.append("Hướng dẫn bảo quản theo chất liệu (dùng khi khách hỏi cách giặt/ủi/bảo quản; ")
+                .append("chỉ tư vấn đúng chất liệu của sản phẩm khách hỏi, nếu chưa rõ chất liệu hãy khuyên khách xem nhãn sản phẩm):");
+        for (CareGuideHelper.CareGuide guide : CareGuideHelper.allGuides()) {
+            builder.append(System.lineSeparator())
+                    .append("- ")
+                    .append(guide.materialLabel())
+                    .append(": ")
+                    .append(String.join(" ", guide.steps()));
+        }
+        builder.append(System.lineSeparator()).append(System.lineSeparator());
+        return builder.toString();
     }
 
     private Map<String, String> reviewSection(Collection<String> slugs) {

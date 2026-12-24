@@ -22,18 +22,23 @@ import com.snidel.store.catalog.repository.ProductImageRepository;
 import com.snidel.store.catalog.repository.ProductListRow;
 import com.snidel.store.catalog.repository.ProductRepository;
 import com.snidel.store.catalog.repository.ProductVariantRepository;
+import com.snidel.store.restock.service.RestockSubscriptionService;
 import com.snidel.store.shared.dto.PageMeta;
 import com.snidel.store.shared.dto.PageResponse;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -48,6 +53,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CatalogService implements CatalogApi {
@@ -59,6 +65,7 @@ public class CatalogService implements CatalogApi {
     private final ProductVariantRepository variantRepository;
     private final ProductImageRepository imageRepository;
     private final Clock clock;
+    private final ObjectProvider<RestockSubscriptionService> restockSubscriptionServiceProvider;
 
     @Transactional(readOnly = true)
     public List<CategoryResponse> listPublicCategories() {
@@ -409,6 +416,7 @@ public class CatalogService implements CatalogApi {
         variant.setSize(size);
         variant.setPrice(request.price());
         variant.setCompareAtPrice(request.compareAtPrice());
+        int previousStock = variant.getStock();
         variant.setStock(request.stock());
         if (request.status() != null) {
             variant.setStatus(request.status());
@@ -416,6 +424,9 @@ public class CatalogService implements CatalogApi {
 
         ProductVariant saved = variantRepository.save(variant);
         syncProductBasePrice(product);
+        if (previousStock == 0 && saved.getStock() > 0) {
+            notifyRestockAfterCommit(saved.getId());
+        }
         return ProductVariantResponse.from(saved);
     }
 
@@ -476,6 +487,33 @@ public class CatalogService implements CatalogApi {
                 .toList();
 
         return new PageResponse<>(items, PageMeta.from(pageData));
+    }
+
+    private void notifyRestockAfterCommit(Long variantId) {
+        if (restockSubscriptionServiceProvider == null) {
+            return;
+        }
+        RestockSubscriptionService restockService = restockSubscriptionServiceProvider.getIfAvailable();
+        if (restockService == null) {
+            return;
+        }
+        Runnable notify = () -> {
+            try {
+                restockService.notifyWaitingForVariant(variantId);
+            } catch (RuntimeException ex) {
+                log.warn("Không thể thông báo restock cho variant {}: {}", variantId, ex.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notify.run();
+                }
+            });
+        } else {
+            notify.run();
+        }
     }
 
     private void syncProductBasePrice(Product product) {

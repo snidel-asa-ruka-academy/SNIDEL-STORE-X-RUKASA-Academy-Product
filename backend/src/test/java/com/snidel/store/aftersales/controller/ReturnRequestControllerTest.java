@@ -1,0 +1,234 @@
+package com.snidel.store.aftersales.controller;
+
+import com.snidel.store.aftersales.domain.ReturnRequestStatus;
+import com.snidel.store.aftersales.domain.ReturnRequestType;
+import com.snidel.store.aftersales.dto.request.CreateReturnRequest;
+import com.snidel.store.aftersales.dto.request.UpdateReturnStatusRequest;
+import com.snidel.store.aftersales.dto.response.ReturnRequestResponse;
+import com.snidel.store.aftersales.service.ReturnRequestService;
+import com.snidel.store.order.service.GuestOrderRateLimiter;
+import com.snidel.store.shared.config.SecurityConfig;
+import com.snidel.store.shared.exception.GlobalExceptionHandler;
+import com.snidel.store.shared.exception.NotFoundException;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Instant;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = {ReturnRequestController.class, AdminReturnController.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@TestPropertySource(properties = {
+        "app.cors.allowed-origins=http://localhost:5173",
+        "app.firebase.project-id=snidel-store-test",
+        "app.firebase.jwk-set-uri=https://example.com/jwks"
+})
+class ReturnRequestControllerTest {
+
+    private static final Instant CREATED_AT = Instant.parse("2026-12-01T10:00:00Z");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private ReturnRequestService returnRequestService;
+
+    @MockitoBean
+    private GuestOrderRateLimiter rateLimiter;
+
+    @MockitoBean
+    private JwtDecoder jwtDecoder;
+
+    private static ReturnRequestResponse response(ReturnRequestStatus status) {
+        return new ReturnRequestResponse(
+                500L, 100L, "ORD-2026-0001", 5L, "Áo tweed greige", "M",
+                ReturnRequestType.EXCHANGE_SIZE, "L", "Chật hơn dự kiến",
+                "an@example.com", "0909123456", status, null, CREATED_AT, CREATED_AT);
+    }
+
+    @Test
+    void createReturn_withoutToken_guestContactMatch_returns201() throws Exception {
+        when(returnRequestService.createReturn(any(CreateReturnRequest.class), isNull()))
+                .thenReturn(response(ReturnRequestStatus.PENDING));
+
+        mockMvc.perform(post("/api/v1/returns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "orderCode": "ORD-2026-0001",
+                                  "orderItemId": 5,
+                                  "productName": "Áo tweed greige",
+                                  "currentSize": "M",
+                                  "requestedType": "EXCHANGE_SIZE",
+                                  "requestedSize": "L",
+                                  "reason": "Chật hơn dự kiến",
+                                  "contactEmail": "an@example.com"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(500))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.requestedType").value("EXCHANGE_SIZE"))
+                .andExpect(jsonPath("$.requestedSize").value("L"));
+    }
+
+    @Test
+    void createReturn_withCustomerToken_passesFirebaseUid() throws Exception {
+        when(returnRequestService.createReturn(any(CreateReturnRequest.class), eq("fire-uid-1")))
+                .thenReturn(response(ReturnRequestStatus.PENDING));
+
+        mockMvc.perform(post("/api/v1/returns")
+                        .with(jwt().jwt(j -> j.subject("fire-uid-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "orderCode": "ORD-2026-0001",
+                                  "productName": "Áo tweed greige",
+                                  "requestedType": "RETURN_REFUND",
+                                  "reason": "Không vừa"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        verify(returnRequestService).createReturn(any(CreateReturnRequest.class), eq("fire-uid-1"));
+    }
+
+    @Test
+    void createReturn_wrongContact_returns404() throws Exception {
+        when(returnRequestService.createReturn(any(CreateReturnRequest.class), isNull()))
+                .thenThrow(new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng khớp với thông tin tra cứu."));
+
+        mockMvc.perform(post("/api/v1/returns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "orderCode": "ORD-2026-0001",
+                                  "productName": "Áo tweed greige",
+                                  "requestedType": "RETURN_REFUND",
+                                  "reason": "Không vừa",
+                                  "contactEmail": "other@example.com"
+                                }
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    void createReturn_invalidPayload_returns400() throws Exception {
+        mockMvc.perform(post("/api/v1/returns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"orderCode": "", "reason": ""}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(returnRequestService);
+    }
+
+    @Test
+    void listReturnsForOrder_withoutToken_contactEmail_returns200() throws Exception {
+        when(returnRequestService.listReturnsForOrder("ORD-2026-0001", "an@example.com", null, null))
+                .thenReturn(List.of(response(ReturnRequestStatus.PENDING)));
+
+        mockMvc.perform(get("/api/v1/orders/{orderCode}/returns", "ORD-2026-0001")
+                        .param("contactEmail", "an@example.com"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(500))
+                .andExpect(jsonPath("$[0].status").value("PENDING"));
+    }
+
+    @Test
+    void listReturnsForOrder_wrongContact_returns404() throws Exception {
+        when(returnRequestService.listReturnsForOrder("ORD-2026-0001", "other@example.com", null, null))
+                .thenThrow(new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng khớp với thông tin tra cứu."));
+
+        mockMvc.perform(get("/api/v1/orders/{orderCode}/returns", "ORD-2026-0001")
+                        .param("contactEmail", "other@example.com"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    void listReturnsForOrder_withCustomerToken_passesFirebaseUid() throws Exception {
+        when(returnRequestService.listReturnsForOrder("ORD-2026-0001", null, null, "fire-uid-1"))
+                .thenReturn(List.of(response(ReturnRequestStatus.APPROVED)));
+
+        mockMvc.perform(get("/api/v1/orders/{orderCode}/returns", "ORD-2026-0001")
+                        .with(jwt().jwt(j -> j.subject("fire-uid-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("APPROVED"));
+    }
+
+    @Test
+    void adminListReturns_asCustomer_returns403() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/returns")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(returnRequestService);
+    }
+
+    @Test
+    void adminListReturns_asAdmin_returns200() throws Exception {
+        when(returnRequestService.listAdminReturns(ReturnRequestStatus.PENDING))
+                .thenReturn(List.of(response(ReturnRequestStatus.PENDING)));
+
+        mockMvc.perform(get("/api/v1/admin/returns")
+                        .param("status", "PENDING")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(500))
+                .andExpect(jsonPath("$[0].orderCode").value("ORD-2026-0001"));
+    }
+
+    @Test
+    void adminUpdateStatus_asAdmin_returns200() throws Exception {
+        ReturnRequestResponse approved = new ReturnRequestResponse(
+                500L, 100L, "ORD-2026-0001", 5L, "Áo tweed greige", "M",
+                ReturnRequestType.EXCHANGE_SIZE, "L", "Chật hơn dự kiến",
+                "an@example.com", "0909123456", ReturnRequestStatus.APPROVED, "Đã liên hệ khách",
+                CREATED_AT, CREATED_AT);
+        when(returnRequestService.updateStatus(eq(500L), any(UpdateReturnStatusRequest.class)))
+                .thenReturn(approved);
+
+        mockMvc.perform(patch("/api/v1/admin/returns/{id}/status", 500L)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"APPROVED\",\"adminNote\":\"Đã liên hệ khách\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.adminNote").value("Đã liên hệ khách"));
+    }
+
+    @Test
+    void adminUpdateStatus_asStaff_returns403() throws Exception {
+        mockMvc.perform(patch("/api/v1/admin/returns/{id}/status", 500L)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_STAFF")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"APPROVED\"}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(returnRequestService);
+    }
+}
