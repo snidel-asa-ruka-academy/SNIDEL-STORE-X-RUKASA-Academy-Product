@@ -39,6 +39,22 @@ public record PlaceGuestOrderRequest(
         String note,
 
         @NotEmpty(message = "Danh sách sản phẩm không được để trống.")
-        List<@Valid GuestOrderItemInput> items
+        List<@Valid GuestOrderItemInput> items,
+
+        @Size(max = 50, message = "Mã giảm giá tối đa 50 ký tự.")
+        String voucherCode
 ) {
+    public PlaceGuestOrderRequest(
+            String guestEmail,
+            String guestPhone,
+            String recipientName,
+            String recipientPhone,
+            String shippingAddress,
+            PaymentMethod paymentMethod,
+            String note,
+            List<GuestOrderItemInput> items
+    ) {
+        this(guestEmail, guestPhone, recipientName, recipientPhone, shippingAddress,
+                paymentMethod, note, items, null);
+    }
 }

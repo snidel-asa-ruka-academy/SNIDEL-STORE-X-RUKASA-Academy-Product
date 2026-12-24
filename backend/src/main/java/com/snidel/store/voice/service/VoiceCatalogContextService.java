@@ -6,8 +6,12 @@ import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
 import com.snidel.store.shared.dto.PageResponse;
-import lombok.RequiredArgsConstructor;
+import com.snidel.store.voucher.api.VoucherApi;
+import com.snidel.store.voucher.api.VoucherSummary;
+import com.snidel.store.voucher.domain.DiscountType;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
@@ -22,7 +26,6 @@ import java.util.Map;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class VoiceCatalogContextService {
 
     private static final String SIZE_FIT_GUIDANCE = """
@@ -46,6 +49,21 @@ public class VoiceCatalogContextService {
     }
 
     private final CatalogApi catalogApi;
+    private final VoucherApi voucherApi;
+
+    @Autowired
+    public VoiceCatalogContextService(CatalogApi catalogApi, ObjectProvider<VoucherApi> voucherApiProvider) {
+        this(catalogApi, voucherApiProvider != null ? voucherApiProvider.getIfAvailable() : null);
+    }
+
+    public VoiceCatalogContextService(CatalogApi catalogApi, VoucherApi voucherApi) {
+        this.catalogApi = catalogApi;
+        this.voucherApi = voucherApi;
+    }
+
+    public VoiceCatalogContextService(CatalogApi catalogApi) {
+        this(catalogApi, (VoucherApi) null);
+    }
 
     public String buildCatalogContext(String editionCode) {
         return buildCatalogSnapshot(editionCode).promptContext();
@@ -79,6 +97,7 @@ public class VoiceCatalogContextService {
             if (active.isEmpty()) {
                 return new CatalogSnapshot(
                         "Hiện chưa có sản phẩm nào đang bán. Hãy tư vấn chung về bộ sưu tập SNIDEL và mời khách xem cửa hàng.\n\n"
+                                + voucherSection()
                                 + SIZE_FIT_GUIDANCE,
                         Map.of(),
                         Map.of()
@@ -124,17 +143,63 @@ public class VoiceCatalogContextService {
                 }
             }
             builder.append(System.lineSeparator()).append(System.lineSeparator())
+                    .append(voucherSection())
                     .append(SIZE_FIT_GUIDANCE);
             return new CatalogSnapshot(builder.toString(), productsBySlug, variantsBySlug);
         } catch (RuntimeException ex) {
             log.warn("Không tải được catalog cho voice grounding: {}", ex.getMessage());
             return new CatalogSnapshot(
                     "Chưa tải được danh sách sản phẩm thật. Hãy tư vấn chung, tuyệt đối không bịa tên sản phẩm hay giá.\n\n"
+                            + voucherSection()
                             + SIZE_FIT_GUIDANCE,
                     Map.of(),
                     Map.of()
             );
         }
+    }
+
+    private String voucherSection() {
+        if (voucherApi == null) {
+            return "";
+        }
+        try {
+            List<VoucherSummary> vouchers = voucherApi.listActiveVouchers();
+            if (vouchers == null || vouchers.isEmpty()) {
+                return "";
+            }
+            NumberFormat vnd = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
+            StringBuilder builder = new StringBuilder();
+            builder.append("Mã giảm giá đang hoạt động (chỉ được nhắc các mã này, không bịa thêm mã; ")
+                    .append("có thể gợi ý khách ghép thêm sản phẩm để đạt giá trị tối thiểu):");
+            for (VoucherSummary voucher : vouchers) {
+                builder.append(System.lineSeparator()).append("- ").append(voucher.code());
+                builder.append(" — ").append(describeDiscount(voucher, vnd));
+                if (voucher.minOrderAmount() != null && voucher.minOrderAmount().compareTo(BigDecimal.ZERO) > 0) {
+                    builder.append(", đơn tối thiểu ").append(vnd.format(voucher.minOrderAmount())).append(" VND");
+                }
+            }
+            builder.append(System.lineSeparator()).append(System.lineSeparator());
+            return builder.toString();
+        } catch (RuntimeException ex) {
+            log.warn("Không tải được danh sách voucher cho voice grounding: {}", ex.getMessage());
+            return "";
+        }
+    }
+
+    private String describeDiscount(VoucherSummary voucher, NumberFormat vnd) {
+        if (voucher.discountType() == DiscountType.PERCENT) {
+            String percent = voucher.discountValue() != null ? voucher.discountValue().stripTrailingZeros().toPlainString() : "0";
+            String text = "Giảm " + percent + "%";
+            if (voucher.maxDiscount() != null && voucher.maxDiscount().compareTo(BigDecimal.ZERO) > 0) {
+                text += " tối đa " + vnd.format(voucher.maxDiscount()) + " VND";
+            }
+            return text;
+        }
+        if (voucher.discountType() == DiscountType.FIXED) {
+            String amount = voucher.discountValue() != null ? vnd.format(voucher.discountValue()) : "0";
+            return "Giảm " + amount + " VND";
+        }
+        return "Miễn phí vận chuyển";
     }
 
     private List<ProductVariantResponse> loadActiveVariants(String slug) {

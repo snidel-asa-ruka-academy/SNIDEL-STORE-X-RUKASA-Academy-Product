@@ -100,6 +100,9 @@ public class Order {
     @Column(name = "idempotency_key", length = 64)
     private String idempotencyKey;
 
+    @Column(name = "voucher_code", length = 50)
+    private String voucherCode;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -130,7 +133,8 @@ public class Order {
             String recipientPhone,
             String shippingAddressSnapshot,
             String note,
-            String idempotencyKey
+            String idempotencyKey,
+            String voucherCode
     ) {
         this.orderCode = orderCode;
         this.userId = userId;
@@ -149,6 +153,7 @@ public class Order {
         this.shippingAddressSnapshot = shippingAddressSnapshot;
         this.note = note;
         this.idempotencyKey = idempotencyKey;
+        this.voucherCode = voucherCode;
     }
 
     @Override

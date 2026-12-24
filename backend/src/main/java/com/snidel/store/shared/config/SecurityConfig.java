@@ -117,12 +117,14 @@ public class SecurityConfig {
                                 "/api/v1/categories",
                                 "/api/v1/products",
                                 "/api/v1/products/**",
+                                "/api/v1/vouchers/active",
                                 "/api/v1/voice/status"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/orders/guest",
                                 "/api/v1/orders/guest/lookup",
                                 "/api/v1/restock-subscriptions",
+                                "/api/v1/vouchers/preview",
                                 "/api/v1/payments/sepay/webhook",
                                 "/api/v1/staff/auth/login",
                                 "/api/v1/voice/stylist",

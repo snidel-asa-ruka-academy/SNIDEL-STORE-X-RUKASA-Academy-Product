@@ -20,6 +20,19 @@ public record PlaceOrderRequest(
         PaymentMethod paymentMethod,
 
         @Size(max = 500, message = "Ghi chú tối đa 500 ký tự.")
-        String note
+        String note,
+
+        @Size(max = 50, message = "Mã giảm giá tối đa 50 ký tự.")
+        String voucherCode
 ) {
+    public PlaceOrderRequest(
+            Long addressId,
+            String recipientName,
+            String recipientPhone,
+            String shippingAddress,
+            PaymentMethod paymentMethod,
+            String note
+    ) {
+        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, null);
+    }
 }

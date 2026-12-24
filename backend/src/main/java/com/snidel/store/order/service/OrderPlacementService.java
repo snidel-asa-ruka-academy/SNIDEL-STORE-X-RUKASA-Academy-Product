@@ -26,8 +26,10 @@ import com.snidel.store.shared.event.OrderPlacedEvent;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
-import lombok.RequiredArgsConstructor;
+import com.snidel.store.voucher.api.AppliedVoucher;
+import com.snidel.store.voucher.api.VoucherApi;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -51,7 +53,6 @@ import static com.snidel.store.shared.util.Texts.normalizeBlankToNull;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class OrderPlacementService {
 
     private static final BigDecimal FREE_SHIPPING_THRESHOLD = new BigDecimal("2000000");
@@ -71,6 +72,56 @@ public class OrderPlacementService {
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final VoucherApi voucherApi;
+
+    @Autowired
+    public OrderPlacementService(
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            OrderSupport orderSupport,
+            IdentityApi identityApi,
+            CatalogApi catalogApi,
+            CartApi cartApi,
+            PaymentApi paymentApi,
+            SePayProperties sePayProperties,
+            ApplicationEventPublisher eventPublisher,
+            TransactionTemplate transactionTemplate,
+            Clock clock,
+            VoucherApi voucherApi
+    ) {
+        this.orderRepository = orderRepository;
+        this.orderItemRepository = orderItemRepository;
+        this.orderSupport = orderSupport;
+        this.identityApi = identityApi;
+        this.catalogApi = catalogApi;
+        this.cartApi = cartApi;
+        this.paymentApi = paymentApi;
+        this.sePayProperties = sePayProperties;
+        this.eventPublisher = eventPublisher;
+        this.transactionTemplate = transactionTemplate;
+        this.clock = clock;
+        this.voucherApi = voucherApi;
+    }
+
+    /**
+     * Legacy constructor kept for unit tests that do not exercise voucher redemption.
+     */
+    OrderPlacementService(
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            OrderSupport orderSupport,
+            IdentityApi identityApi,
+            CatalogApi catalogApi,
+            CartApi cartApi,
+            PaymentApi paymentApi,
+            SePayProperties sePayProperties,
+            ApplicationEventPublisher eventPublisher,
+            TransactionTemplate transactionTemplate,
+            Clock clock
+    ) {
+        this(orderRepository, orderItemRepository, orderSupport, identityApi, catalogApi, cartApi,
+                paymentApi, sePayProperties, eventPublisher, transactionTemplate, clock, null);
+    }
 
     public PlaceOrderResponse placeOrder(String firebaseUid, PlaceOrderRequest request, String idempotencyKey) {
         String normalizedIdem = normalizeBlankToNull(idempotencyKey);
@@ -120,6 +171,7 @@ public class OrderPlacementService {
                 shipping,
                 request.paymentMethod(),
                 normalizeBlankToNull(request.note()),
+                normalizeBlankToNull(request.voucherCode()),
                 normalizedIdem,
                 lines
         );
@@ -181,6 +233,7 @@ public class OrderPlacementService {
                 shipping,
                 request.paymentMethod(),
                 normalizeBlankToNull(request.note()),
+                normalizeBlankToNull(request.voucherCode()),
                 normalizedIdem,
                 lines
         );
@@ -225,6 +278,7 @@ public class OrderPlacementService {
             ShippingInfo shipping,
             PaymentMethod paymentMethod,
             String note,
+            String voucherCode,
             String idempotencyKey,
             List<LineInput> rawLines
     ) {
@@ -259,7 +313,21 @@ public class OrderPlacementService {
                 ? BigDecimal.ZERO
                 : STANDARD_SHIPPING_FEE;
         BigDecimal discountAmount = BigDecimal.ZERO;
-        BigDecimal totalAmount = subtotal.add(shippingFee).subtract(discountAmount);
+        BigDecimal effectiveShippingFee = shippingFee;
+        String appliedVoucherCode = null;
+        if (voucherCode != null) {
+            if (voucherApi == null) {
+                throw new BadRequestException("VOUCHER_UNAVAILABLE", "Chức năng mã giảm giá chưa sẵn sàng.", "voucherCode");
+            }
+            AppliedVoucher applied = voucherApi.applyAndConsumeForOrder(voucherCode, subtotal, shippingFee);
+            appliedVoucherCode = applied.code();
+            discountAmount = applied.discountAmount() != null ? applied.discountAmount() : BigDecimal.ZERO;
+            BigDecimal shippingDiscount = applied.shippingDiscount() != null
+                    ? applied.shippingDiscount()
+                    : BigDecimal.ZERO;
+            effectiveShippingFee = shippingFee.subtract(shippingDiscount).max(BigDecimal.ZERO);
+        }
+        BigDecimal totalAmount = subtotal.add(effectiveShippingFee).subtract(discountAmount);
 
         Instant paymentExpiresAt = paymentMethod == PaymentMethod.SEPAY
                 ? Instant.now(clock).plus(sePayProperties.checkoutTtlMinutes(), ChronoUnit.MINUTES)
@@ -276,7 +344,7 @@ public class OrderPlacementService {
                 .paymentStatus(PaymentStatus.UNPAID)
                 .paymentExpiresAt(paymentExpiresAt)
                 .subtotal(subtotal)
-                .shippingFee(shippingFee)
+                .shippingFee(effectiveShippingFee)
                 .discountAmount(discountAmount)
                 .totalAmount(totalAmount)
                 .recipientName(shipping.recipientName())
@@ -284,6 +352,7 @@ public class OrderPlacementService {
                 .shippingAddressSnapshot(shipping.shippingAddress())
                 .note(note)
                 .idempotencyKey(idempotencyKey)
+                .voucherCode(appliedVoucherCode)
                 .build();
         Order savedOrder = orderRepository.saveAndFlush(order);
 
