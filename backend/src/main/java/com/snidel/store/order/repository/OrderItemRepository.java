@@ -26,7 +26,13 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Long> {
             )
             FROM OrderItem oi
             JOIN Order o ON o.id = oi.orderId
-            WHERE o.status = com.snidel.store.order.domain.OrderStatus.COMPLETED
+            WHERE (o.status = com.snidel.store.order.domain.OrderStatus.COMPLETED
+                   OR o.paymentStatus = com.snidel.store.payment.api.PaymentStatus.PAID)
+              AND o.status NOT IN (
+                  com.snidel.store.order.domain.OrderStatus.CANCELLED,
+                  com.snidel.store.order.domain.OrderStatus.REJECTED,
+                  com.snidel.store.order.domain.OrderStatus.DELIVERY_FAILED
+              )
               AND (:from IS NULL OR o.createdAt >= :from)
               AND (:to IS NULL OR o.createdAt <= :to)
             GROUP BY oi.productId

@@ -67,7 +67,13 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("""
             SELECT COALESCE(SUM(o.totalAmount), 0)
             FROM Order o
-            WHERE o.status = com.snidel.store.order.domain.OrderStatus.COMPLETED
+            WHERE (o.status = com.snidel.store.order.domain.OrderStatus.COMPLETED
+                   OR o.paymentStatus = com.snidel.store.payment.api.PaymentStatus.PAID)
+              AND o.status NOT IN (
+                  com.snidel.store.order.domain.OrderStatus.CANCELLED,
+                  com.snidel.store.order.domain.OrderStatus.REJECTED,
+                  com.snidel.store.order.domain.OrderStatus.DELIVERY_FAILED
+              )
               AND (:from IS NULL OR o.createdAt >= :from)
               AND (:to IS NULL OR o.createdAt <= :to)
             """)
