@@ -27,4 +27,12 @@ public interface RestockSubscriptionRepository extends JpaRepository<RestockSubs
             ORDER BY COUNT(r) DESC, r.variantId ASC
             """)
     List<Object[]> countByVariantIdForStatus(@Param("status") RestockStatus status);
+
+    @Query("""
+            SELECT r.productId, COUNT(r)
+            FROM RestockSubscription r
+            WHERE r.status = :status
+            GROUP BY r.productId
+            """)
+    List<Object[]> countByProductIdForStatus(@Param("status") RestockStatus status);
 }

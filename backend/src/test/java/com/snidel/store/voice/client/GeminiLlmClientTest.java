@@ -16,10 +16,14 @@ import static org.mockito.Mockito.mock;
 class GeminiLlmClientTest {
 
     private GeminiLlmClient client() {
+        return clientWithKey("test-key");
+    }
+
+    private GeminiLlmClient clientWithKey(String apiKey) {
         VoiceProperties properties = new VoiceProperties(
                 true,
                 new VoiceProperties.Stt("dg", "", "", ""),
-                new VoiceProperties.Llm("test-key", "gemini-3.5-flash-lite", "https://example.com/v1"),
+                new VoiceProperties.Llm(apiKey, "gemini-3.5-flash-lite", "https://example.com/v1"),
                 new VoiceProperties.Tts("tts-key")
         );
         VoiceCatalogContextService catalogContext = mock(VoiceCatalogContextService.class);
@@ -258,5 +262,77 @@ class GeminiLlmClientTest {
         assertThat(inlineData.get("mime_type")).isEqualTo("image/jpeg");
         assertThat(inlineData.get("data")).isEqualTo("/9j/AQI=");
         assertThat(parts.get(1).get("text")).isEqualTo("Gợi ý đồ hợp với ảnh");
+    }
+
+    @Test
+    void parseProductCopyResult_extractsAllStructuredFields() {
+        GeminiLlmClient client = client();
+        String json = "{\"description\":\"Váy liền hoa nhí dáng midi.\","
+                + "\"stylingNote\":\"Phối cùng blazer mỏng.\","
+                + "\"altText\":\"Váy hoa nhí màu kem.\","
+                + "\"detectedMaterial\":\"Len / Dệt kim\"}";
+        GeminiLlmClient.ProductCopyResult result = client.parseProductCopyResult(json);
+        assertThat(result.description()).isEqualTo("Váy liền hoa nhí dáng midi.");
+        assertThat(result.stylingNote()).isEqualTo("Phối cùng blazer mỏng.");
+        assertThat(result.altText()).isEqualTo("Váy hoa nhí màu kem.");
+        assertThat(result.detectedMaterial()).isEqualTo("Len / Dệt kim");
+    }
+
+    @Test
+    void parseProductCopyResult_plainTextFallsBackToDescription() {
+        GeminiLlmClient client = client();
+        GeminiLlmClient.ProductCopyResult result = client.parseProductCopyResult("Mô tả thường");
+        assertThat(result.description()).isEqualTo("Mô tả thường");
+        assertThat(result.stylingNote()).isEmpty();
+        assertThat(result.altText()).isEmpty();
+        assertThat(result.detectedMaterial()).isEmpty();
+    }
+
+    @Test
+    void buildProductCopyRequestBody_usesInlineDataAndCopySchema() {
+        GeminiLlmClient client = client();
+        byte[] imageBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01, 0x02};
+        Map<String, Object> body = client.buildProductCopyRequestBody(
+                imageBytes, "image/jpeg", "Váy hoa nhí", "1023");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> systemInstruction = (Map<String, Object>) body.get("system_instruction");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> systemParts = (List<Map<String, Object>>) systemInstruction.get("parts");
+        assertThat((String) systemParts.get(0).get("text")).contains("Street × Formal");
+        assertThat((String) systemParts.get(0).get("text")).contains("detectedMaterial");
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> contents = (List<Map<String, Object>>) body.get("contents");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> parts = (List<Map<String, Object>>) contents.get(0).get("parts");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inlineData = (Map<String, Object>) parts.get(0).get("inline_data");
+        assertThat(inlineData.get("mime_type")).isEqualTo("image/jpeg");
+        assertThat(inlineData.get("data")).isEqualTo("/9j/AQI=");
+        assertThat((String) parts.get(1).get("text")).contains("Váy hoa nhí").contains("1023");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> generationConfig = (Map<String, Object>) body.get("generationConfig");
+        assertThat(generationConfig.get("maxOutputTokens")).isEqualTo(600);
+        assertThat(generationConfig.get("responseMimeType")).isEqualTo("application/json");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> schema = (Map<String, Object>) generationConfig.get("responseSchema");
+        assertThat(schema.get("required"))
+                .isEqualTo(List.of("description", "stylingNote", "altText", "detectedMaterial"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
+        assertThat(properties).containsKeys("description", "stylingNote", "altText", "detectedMaterial");
+    }
+
+    @Test
+    void generateProductCopyFromImage_missingKey_throws503AiCopyNotConfigured() {
+        GeminiLlmClient client = clientWithKey("");
+        assertThat(client.isConfigured()).isFalse();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        client.generateProductCopyFromImage(new byte[]{1, 2, 3}, "image/jpeg", null, null))
+                .isInstanceOf(com.snidel.store.shared.exception.ServiceUnavailableException.class)
+                .extracting(ex -> ((com.snidel.store.shared.exception.ServiceUnavailableException) ex).getCode())
+                .isEqualTo("AI_COPY_NOT_CONFIGURED");
     }
 }

@@ -26,6 +26,15 @@ public class GeminiLlmClient {
 
     static final int MAX_HISTORY_TURNS = 6;
     static final int MAX_OUTPUT_TOKENS = 320;
+    static final int MAX_COPY_OUTPUT_TOKENS = 600;
+
+    public record ProductCopyResult(
+            String description,
+            String stylingNote,
+            String altText,
+            String detectedMaterial
+    ) {
+    }
 
     public record VoiceActionIntent(
             String type,
@@ -165,7 +174,25 @@ public class GeminiLlmClient {
         return executeRequest(buildImageRequestBody(imageBytes, imageContentType, question, history, catalogContext));
     }
 
+    public ProductCopyResult generateProductCopyFromImage(
+            byte[] imageBytes,
+            String imageContentType,
+            String productName,
+            String editionCode
+    ) {
+        if (!isConfigured()) {
+            throw new ServiceUnavailableException("AI_COPY_NOT_CONFIGURED",
+                    "Tính năng gợi ý mô tả sản phẩm bằng AI chưa được cấu hình. Vui lòng cấu hình GEMINI_API_KEY.");
+        }
+        return parseProductCopyResult(executeForText(
+                buildProductCopyRequestBody(imageBytes, imageContentType, productName, editionCode)));
+    }
+
     private LlmVoiceResult executeRequest(Map<String, Object> requestBody) {
+        return parseLlmVoiceResult(executeForText(requestBody));
+    }
+
+    private String executeForText(Map<String, Object> requestBody) {
         try {
             String responseBody = restClient.post()
                     .uri(buildUrl())
@@ -179,7 +206,7 @@ public class GeminiLlmClient {
                 throw new ServiceUnavailableException("LLM_UNAVAILABLE",
                         "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
             }
-            return parseLlmVoiceResult(rawText.trim());
+            return rawText.trim();
         } catch (ServiceUnavailableException ex) {
             throw ex;
         } catch (RestClientResponseException ex) {
@@ -190,6 +217,27 @@ public class GeminiLlmClient {
             log.warn("Gemini LLM failed: {}", ex.getMessage());
             throw new ServiceUnavailableException("LLM_UNAVAILABLE",
                     "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
+        }
+    }
+
+    ProductCopyResult parseProductCopyResult(String rawText) {
+        if (rawText == null || rawText.isBlank()) {
+            return new ProductCopyResult("", "", "", "");
+        }
+        try {
+            JsonNode root = jsonMapper.readTree(rawText);
+            if (root == null || !root.isObject()) {
+                return new ProductCopyResult(rawText.trim(), "", "", "");
+            }
+            return new ProductCopyResult(
+                    textOrEmpty(root.get("description")),
+                    textOrEmpty(root.get("stylingNote")),
+                    textOrEmpty(root.get("altText")),
+                    textOrEmpty(root.get("detectedMaterial"))
+            );
+        } catch (RuntimeException ex) {
+            log.warn("Không đọc được JSON product copy từ Gemini: {}", ex.getMessage());
+            return new ProductCopyResult(rawText.trim(), "", "", "");
         }
     }
 
@@ -350,6 +398,11 @@ public class GeminiLlmClient {
         return null;
     }
 
+    private static String textOrEmpty(JsonNode node) {
+        String value = textOrNull(node);
+        return value == null ? "" : value;
+    }
+
     private static String textOrNull(JsonNode node) {
         if (node == null || node.isNull()) {
             return null;
@@ -486,6 +539,83 @@ public class GeminiLlmClient {
         generationConfig.put("responseSchema", buildResponseSchema());
         body.put("generationConfig", generationConfig);
         return body;
+    }
+
+    Map<String, Object> buildProductCopyRequestBody(
+            byte[] imageBytes,
+            String imageContentType,
+            String productName,
+            String editionCode
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+
+        Map<String, Object> systemText = new LinkedHashMap<>();
+        systemText.put("text", buildProductCopySystemPrompt());
+        Map<String, Object> systemInstruction = new LinkedHashMap<>();
+        systemInstruction.put("parts", List.of(systemText));
+        body.put("system_instruction", systemInstruction);
+
+        Map<String, Object> inlineData = new LinkedHashMap<>();
+        inlineData.put("mime_type", imageContentType);
+        inlineData.put("data", Base64.getEncoder().encodeToString(imageBytes));
+        Map<String, Object> imagePart = new LinkedHashMap<>();
+        imagePart.put("inline_data", inlineData);
+
+        StringBuilder prompt = new StringBuilder("Hãy viết nội dung sản phẩm cho ảnh này.");
+        if (productName != null && !productName.isBlank()) {
+            prompt.append("\nTên sản phẩm: ").append(productName.trim());
+        }
+        if (editionCode != null && !editionCode.isBlank()) {
+            prompt.append("\nMã edition: ").append(editionCode.trim());
+        }
+        Map<String, Object> textPart = new LinkedHashMap<>();
+        textPart.put("text", prompt.toString());
+
+        Map<String, Object> userContent = new LinkedHashMap<>();
+        userContent.put("role", "user");
+        userContent.put("parts", List.of(imagePart, textPart));
+        body.put("contents", List.of(userContent));
+
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("maxOutputTokens", MAX_COPY_OUTPUT_TOKENS);
+        generationConfig.put("temperature", 0.5);
+        generationConfig.put("responseMimeType", "application/json");
+        generationConfig.put("responseSchema", buildProductCopyResponseSchema());
+        body.put("generationConfig", generationConfig);
+        return body;
+    }
+
+    static String buildProductCopySystemPrompt() {
+        return "Bạn là biên tập viên thời trang cho SNIDEL x ASA & RUKA Store, "
+                + "giọng văn Street × Formal tinh tế, hiện đại và giàu cảm hứng. "
+                + "Hãy quan sát ảnh sản phẩm thật và chỉ mô tả những gì nhìn thấy hoặc suy luận hợp lý từ bề mặt/chất liệu; "
+                + "không bịa xuất xứ, thông số kỹ thuật hay giá. "
+                + "Trả về JSON đúng schema gồm description, stylingNote, altText, detectedMaterial. "
+                + "description: 2-3 câu tiếng Việt có dấu theo giọng Street × Formal, nêu dáng, điểm nhấn thiết kế và cảm hứng mặc. "
+                + "stylingNote: 1-2 câu gợi ý phối đồ và dịp mặc phù hợp phong cách Street × Formal. "
+                + "altText: mô tả ảnh ngắn gọn, khách quan cho trình đọc màn hình, tối đa 120 ký tự. "
+                + "detectedMaterial: nhãn chất liệu ngắn bằng tiếng Việt (ví dụ Len / Dệt kim, Tweed, Lụa, Denim...). "
+                + "Không dùng Markdown, không emoji, không nhắc tới việc bạn là AI.";
+    }
+
+    static Map<String, Object> buildProductCopyResponseSchema() {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "OBJECT");
+        List<String> fields = List.of("description", "stylingNote", "altText", "detectedMaterial");
+        schema.put("required", fields);
+        schema.put("propertyOrdering", fields);
+
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("description", describedProperty(typeProperty("STRING"),
+                "2-3 câu mô tả sản phẩm bằng tiếng Việt có dấu theo giọng Street × Formal, nêu dáng và điểm nhấn thiết kế."));
+        properties.put("stylingNote", describedProperty(typeProperty("STRING"),
+                "1-2 câu gợi ý phối đồ và dịp mặc phù hợp tinh thần Street × Formal."));
+        properties.put("altText", describedProperty(typeProperty("STRING"),
+                "Mô tả ảnh ngắn gọn, khách quan cho trình đọc màn hình, tối đa 120 ký tự."));
+        properties.put("detectedMaterial", describedProperty(typeProperty("STRING"),
+                "Nhãn chất liệu ngắn bằng tiếng Việt, ví dụ Len / Dệt kim, Tweed, Lụa, Denim."));
+        schema.put("properties", properties);
+        return schema;
     }
 
     static Map<String, Object> buildResponseSchema() {

@@ -118,6 +118,7 @@ public class SecurityConfig {
                                 "/api/v1/categories",
                                 "/api/v1/products",
                                 "/api/v1/products/*/reviews",
+                                "/api/v1/products/*/size-twin",
                                 "/api/v1/products/**",
                                 "/api/v1/orders/*/returns",
                                 "/api/v1/vouchers/active",

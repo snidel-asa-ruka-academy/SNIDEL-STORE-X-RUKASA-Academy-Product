@@ -59,4 +59,16 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
     @Modifying
     @Query("update ProductVariant v set v.stock = v.stock + :qty, v.version = v.version + 1 where v.id = :id")
     int increaseStock(@Param("id") Long id, @Param("qty") int qty);
+
+    @Query("""
+            SELECT v.productId, COALESCE(SUM(v.stock), 0)
+            FROM ProductVariant v
+            WHERE v.productId IN :productIds
+              AND v.status = :status
+            GROUP BY v.productId
+            """)
+    List<Object[]> sumStockByProductIds(
+            @Param("productIds") Collection<Long> productIds,
+            @Param("status") CatalogStatus status
+    );
 }

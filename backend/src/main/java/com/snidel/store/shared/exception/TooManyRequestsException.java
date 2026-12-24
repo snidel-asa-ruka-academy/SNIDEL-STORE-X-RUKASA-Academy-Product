@@ -9,10 +9,14 @@ public class TooManyRequestsException extends AppException {
     private final long retryAfterSeconds;
 
     public TooManyRequestsException(long retryAfterSeconds) {
+        this(retryAfterSeconds, "Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau.");
+    }
+
+    public TooManyRequestsException(long retryAfterSeconds, String message) {
         super(
                 HttpStatus.TOO_MANY_REQUESTS,
                 "RATE_LIMITED",
-                "Quá nhiều lần đăng nhập thất bại. Vui lòng thử lại sau."
+                message
         );
         this.retryAfterSeconds = retryAfterSeconds;
     }
