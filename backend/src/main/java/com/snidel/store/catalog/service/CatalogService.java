@@ -113,7 +113,7 @@ public class CatalogService implements CatalogApi {
                 maxPrice,
                 pageable
         );
-        return hydrateProductSummaries(rows, true);
+        return hydrateProductSummaries(rows);
     }
 
     @Transactional(readOnly = true)
@@ -281,7 +281,7 @@ public class CatalogService implements CatalogApi {
     @Transactional(readOnly = true)
     public PageResponse<ProductSummaryResponse> listAdminProducts(Pageable pageable) {
         Page<ProductListRow> rows = productRepository.findAdminProducts(pageable);
-        return hydrateProductSummaries(rows, false);
+        return hydrateProductSummaries(rows);
     }
 
     @Override
@@ -453,37 +453,43 @@ public class CatalogService implements CatalogApi {
         return ProductImageResponse.from(imageRepository.save(image));
     }
 
-    private PageResponse<ProductSummaryResponse> hydrateProductSummaries(
-            Page<ProductListRow> pageData,
-            boolean activeOnly
-    ) {
+    private PageResponse<ProductSummaryResponse> hydrateProductSummaries(Page<ProductListRow> pageData) {
         if (pageData.isEmpty()) {
             return new PageResponse<>(List.of(), PageMeta.from(pageData));
         }
 
         List<Long> productIds = pageData.getContent().stream().map(ProductListRow::id).toList();
-        Set<Long> inStockIds = variantRepository.findInStockProductIds(
-                productIds,
-                activeOnly ? CatalogStatus.ACTIVE : CatalogStatus.ACTIVE
-        );
+        Map<Long, Integer> totalStockByProductId = new HashMap<>();
+        for (Object[] stockRow : variantRepository.sumStockByProductIds(productIds, CatalogStatus.ACTIVE)) {
+            if (stockRow == null || stockRow.length < 2 || stockRow[0] == null) {
+                continue;
+            }
+            Long productId = ((Number) stockRow[0]).longValue();
+            int stock = stockRow[1] instanceof Number number ? number.intValue() : 0;
+            totalStockByProductId.put(productId, stock);
+        }
         Map<Long, String> primaryImageByProductId = new HashMap<>();
         for (ProductImage image : imageRepository.findByProductIdInOrderByIsPrimaryDescDisplayOrderAscIdAsc(productIds)) {
             primaryImageByProductId.putIfAbsent(image.getProductId(), image.getImageUrl());
         }
 
         List<ProductSummaryResponse> items = pageData.getContent().stream()
-                .map(row -> new ProductSummaryResponse(
-                        row.id(),
-                        row.name(),
-                        row.slug(),
-                        row.categoryName(),
-                        row.editionCode(),
-                        row.editLabel(),
-                        row.basePrice(),
-                        primaryImageByProductId.get(row.id()),
-                        inStockIds.contains(row.id()),
-                        row.status()
-                ))
+                .map(row -> {
+                    int totalStock = totalStockByProductId.getOrDefault(row.id(), 0);
+                    return new ProductSummaryResponse(
+                            row.id(),
+                            row.name(),
+                            row.slug(),
+                            row.categoryName(),
+                            row.editionCode(),
+                            row.editLabel(),
+                            row.basePrice(),
+                            primaryImageByProductId.get(row.id()),
+                            totalStock > 0,
+                            totalStock,
+                            row.status()
+                    );
+                })
                 .toList();
 
         return new PageResponse<>(items, PageMeta.from(pageData));

@@ -35,7 +35,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -76,8 +75,8 @@ class CatalogServiceTest {
         Page<ProductListRow> page = new PageImpl<>(List.of(row1, row2), PageRequest.of(0, 12), 2);
         when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(page);
-        when(variantRepository.findInStockProductIds(List.of(1L, 2L), CatalogStatus.ACTIVE))
-                .thenReturn(Set.of(1L));
+        when(variantRepository.sumStockByProductIds(List.of(1L, 2L), CatalogStatus.ACTIVE))
+                .thenReturn(List.<Object[]>of(new Object[]{1L, 7L}));
 
         ProductImage img1 = ProductImage.builder().productId(1L).imageUrl("https://cdn/1.jpg").isPrimary(true).build();
         when(imageRepository.findByProductIdInOrderByIsPrimaryDescDisplayOrderAscIdAsc(List.of(1L, 2L)))
@@ -91,8 +90,10 @@ class CatalogServiceTest {
         assertThat(result.items()).hasSize(2);
         assertThat(result.items().get(0).primaryImageUrl()).isEqualTo("https://cdn/1.jpg");
         assertThat(result.items().get(0).inStock()).isTrue();
+        assertThat(result.items().get(0).totalStock()).isEqualTo(7);
         assertThat(result.items().get(1).primaryImageUrl()).isNull();
         assertThat(result.items().get(1).inStock()).isFalse();
+        assertThat(result.items().get(1).totalStock()).isZero();
         assertThat(result.meta().totalElements()).isEqualTo(2);
     }
 

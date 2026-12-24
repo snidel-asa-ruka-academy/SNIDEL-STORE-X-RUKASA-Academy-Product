@@ -114,8 +114,10 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/*/reviews/eligibility").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/lookbooks/me").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/categories",
+                                "/api/v1/lookbooks/*",
                                 "/api/v1/products",
                                 "/api/v1/products/*/reviews",
                                 "/api/v1/products/*/size-twin",
