@@ -13,6 +13,7 @@ import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.voice.client.ElevenLabsTtsClient;
 import com.snidel.store.voice.client.GeminiLlmClient;
 import com.snidel.store.voice.client.SttFallbackOrchestrator;
+import com.snidel.store.voice.dto.VoiceComparisonCard;
 import com.snidel.store.voice.dto.VoiceOutfitCard;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -424,5 +425,98 @@ class VoiceStylistServiceTest {
         assertThat(prompt).doesNotContain("secret@example.com");
         assertThat(prompt).doesNotContain("0909123456");
         assertThat(prompt).doesNotContain("123 Đường Bí Mật");
+    }
+
+    @Test
+    void processText_recentSlugsAppendedToPromptAndUnknownIgnored() {
+        ProductSummaryResponse tweed = product(11L, "Áo tweed greige", "ao-tweed-greige");
+        ProductSummaryResponse vay = new ProductSummaryResponse(
+                12L, "Váy hoa nhí", "vay-hoa-nhi", "Váy", "1201", null,
+                new BigDecimal("2590000"), "https://example.com/vay.jpg", false, CatalogStatus.ACTIVE);
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(
+                Map.of("ao-tweed-greige", tweed, "vay-hoa-nhi", vay), Map.of()));
+        stubLlm(new GeminiLlmClient.LlmVoiceResult("Bạn tham khảo hai món này nhé.", List.of(), null));
+
+        service.processText("So sánh giúp mình", List.of(), "1023", null,
+                List.of("ao-tweed-greige", "slug-khong-ton-tai", "vay-hoa-nhi"));
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(llm).chatStructured(any(), any(), any(), promptCaptor.capture());
+        String prompt = promptCaptor.getValue();
+        assertThat(prompt).contains("Sản phẩm khách vừa xem gần đây");
+        assertThat(prompt).contains("Áo tweed greige (Áo, edition 1023)");
+        assertThat(prompt).contains("Váy hoa nhí (Váy, edition 1201)");
+        assertThat(prompt).contains("hết hàng");
+        assertThat(prompt).doesNotContain("slug-khong-ton-tai");
+    }
+
+    @Test
+    void processText_comparisonValidatedAgainstSnapshot() {
+        ProductSummaryResponse tweed = product(11L, "Áo tweed greige", "ao-tweed-greige");
+        ProductSummaryResponse vay = new ProductSummaryResponse(
+                12L, "Váy hoa nhí", "vay-hoa-nhi", "Váy", "1201", null,
+                new BigDecimal("2590000"), "https://example.com/vay.jpg", false, CatalogStatus.ACTIVE);
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(
+                Map.of("ao-tweed-greige", tweed, "vay-hoa-nhi", vay), Map.of()));
+        GeminiLlmClient.ComparisonIntent comparison = new GeminiLlmClient.ComparisonIntent(
+                "So sánh áo tweed và váy hoa",
+                List.of(
+                        new GeminiLlmClient.ComparisonItem("ao-tweed-greige", "Chất liệu sang"),
+                        new GeminiLlmClient.ComparisonItem("slug-bia-999", "Bịa"),
+                        new GeminiLlmClient.ComparisonItem("vay-hoa-nhi", "Nữ tính")));
+        stubLlm(new GeminiLlmClient.LlmVoiceResult(
+                "Mình so sánh giúp bạn nhé.", List.of("ao-tweed-greige", "vay-hoa-nhi"), null,
+                null, null, comparison));
+
+        VoiceStylistService.VoiceTurnResult result = service.processText("So sánh giúp mình", List.of(), "1023");
+
+        VoiceComparisonCard card = result.comparison();
+        assertThat(card).isNotNull();
+        assertThat(card.title()).isEqualTo("So sánh áo tweed và váy hoa");
+        assertThat(card.items()).extracting(VoiceComparisonCard.Item::slug)
+                .containsExactly("ao-tweed-greige", "vay-hoa-nhi");
+        VoiceComparisonCard.Item first = card.items().get(0);
+        assertThat(first.productId()).isEqualTo(11L);
+        assertThat(first.productName()).isEqualTo("Áo tweed greige");
+        assertThat(first.basePrice()).isEqualByComparingTo(new BigDecimal("3490000"));
+        assertThat(first.editionCode()).isEqualTo("1023");
+        assertThat(first.categoryName()).isEqualTo("Áo");
+        assertThat(first.inStock()).isTrue();
+        assertThat(first.highlight()).isEqualTo("Chất liệu sang");
+        assertThat(card.items().get(1).inStock()).isFalse();
+    }
+
+    @Test
+    void processText_comparisonWithLessThanTwoValidSlugsOmitted() {
+        ProductSummaryResponse tweed = product(11L, "Áo tweed greige", "ao-tweed-greige");
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(
+                Map.of("ao-tweed-greige", tweed), Map.of()));
+        stubLlm(new GeminiLlmClient.LlmVoiceResult(
+                "Mình gợi ý nhé.", List.of("ao-tweed-greige"), null, null, null,
+                new GeminiLlmClient.ComparisonIntent("So sánh",
+                        List.of(new GeminiLlmClient.ComparisonItem("ao-tweed-greige", "Đẹp"),
+                                new GeminiLlmClient.ComparisonItem("slug-bia", "Bịa")))));
+
+        VoiceStylistService.VoiceTurnResult result = service.processText("So sánh", List.of(), "1023");
+
+        assertThat(result.comparison()).isNull();
+    }
+
+    @Test
+    void processImage_usesImageFlowAndReturnsGroundedCards() {
+        ProductSummaryResponse tweed = product(11L, "Áo tweed greige", "ao-tweed-greige");
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(
+                Map.of("ao-tweed-greige", tweed), Map.of()));
+        when(llm.chatStructuredImage(any(), eq("image/jpeg"), eq("Hợp không?"), any(), any(), any()))
+                .thenReturn(new GeminiLlmClient.LlmVoiceResult(
+                        "Tông màu này hợp với Áo tweed greige ạ.", List.of("ao-tweed-greige"), null));
+
+        VoiceStylistService.VoiceTurnResult result = service.processImage(
+                new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}, "image/jpeg", "Hợp không?", "1023", null);
+
+        assertThat(result.replyText()).contains("Áo tweed greige");
+        assertThat(result.products()).extracting(c -> c.slug()).containsExactly("ao-tweed-greige");
+        assertThat(result.body()).isNull();
+        assertThat(result.sttProvider()).isNull();
     }
 }

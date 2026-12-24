@@ -14,6 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -62,19 +63,29 @@ public class GeminiLlmClient {
         }
     }
 
+    public record ComparisonItem(String slug, String highlight) {
+    }
+
+    public record ComparisonIntent(String title, List<ComparisonItem> items) {
+        public ComparisonIntent {
+            items = items == null ? List.of() : List.copyOf(items);
+        }
+    }
+
     public record LlmVoiceResult(
             String reply,
             List<String> recommendedSlugs,
             VoiceActionIntent action,
             String recommendedSize,
-            OutfitIntent outfit
+            OutfitIntent outfit,
+            ComparisonIntent comparison
     ) {
         public LlmVoiceResult {
             recommendedSlugs = recommendedSlugs == null ? List.of() : List.copyOf(recommendedSlugs);
         }
 
         public LlmVoiceResult(String reply, List<String> recommendedSlugs, VoiceActionIntent action) {
-            this(reply, recommendedSlugs, action, null, null);
+            this(reply, recommendedSlugs, action, null, null, null);
         }
 
         public LlmVoiceResult(
@@ -83,7 +94,17 @@ public class GeminiLlmClient {
                 VoiceActionIntent action,
                 String recommendedSize
         ) {
-            this(reply, recommendedSlugs, action, recommendedSize, null);
+            this(reply, recommendedSlugs, action, recommendedSize, null, null);
+        }
+
+        public LlmVoiceResult(
+                String reply,
+                List<String> recommendedSlugs,
+                VoiceActionIntent action,
+                String recommendedSize,
+                OutfitIntent outfit
+        ) {
+            this(reply, recommendedSlugs, action, recommendedSize, outfit, null);
         }
     }
 
@@ -126,8 +147,25 @@ public class GeminiLlmClient {
                     "Trợ lý giọng nói chưa được cấu hình. Vui lòng dán API key LLM vào backend.");
         }
 
-        Map<String, Object> requestBody = buildRequestBody(userText, history, catalogContext);
+        return executeRequest(buildRequestBody(userText, history, catalogContext));
+    }
 
+    public LlmVoiceResult chatStructuredImage(
+            byte[] imageBytes,
+            String imageContentType,
+            String question,
+            List<VoiceHistoryMessage> history,
+            String editionCode,
+            String catalogContext
+    ) {
+        if (!isConfigured()) {
+            throw new ServiceUnavailableException("VOICE_NOT_CONFIGURED",
+                    "Trợ lý giọng nói chưa được cấu hình. Vui lòng dán API key LLM vào backend.");
+        }
+        return executeRequest(buildImageRequestBody(imageBytes, imageContentType, question, history, catalogContext));
+    }
+
+    private LlmVoiceResult executeRequest(Map<String, Object> requestBody) {
         try {
             String responseBody = restClient.post()
                     .uri(buildUrl())
@@ -178,6 +216,7 @@ public class GeminiLlmClient {
             if (recommendedSize == null && outfit != null) {
                 recommendedSize = outfit.recommendedSize();
             }
+            ComparisonIntent comparison = parseComparison(root);
 
             VoiceActionIntent action = null;
             String actionType = textOrNull(root.get("actionType"));
@@ -210,7 +249,7 @@ public class GeminiLlmClient {
                     );
                 }
             }
-            return new LlmVoiceResult(reply, recommendedSlugs, action, recommendedSize, outfit);
+            return new LlmVoiceResult(reply, recommendedSlugs, action, recommendedSize, outfit, comparison);
         } catch (RuntimeException ex) {
             log.warn("Không đọc được JSON structured từ Gemini, dùng fallback text: {}", ex.getMessage());
             return new LlmVoiceResult(rawText, List.of(), null);
@@ -247,6 +286,32 @@ public class GeminiLlmClient {
             return null;
         }
         return new OutfitIntent(title, reason, slugs, recommendedSize);
+    }
+
+    private static ComparisonIntent parseComparison(JsonNode root) {
+        JsonNode node = root.get("comparison");
+        if (node == null || node.isNull() || !node.isObject()) {
+            return null;
+        }
+        String title = textOrNull(node.get("title"));
+        JsonNode itemsNode = node.get("items");
+        List<ComparisonItem> items = new ArrayList<>();
+        if (itemsNode != null && itemsNode.isArray()) {
+            for (JsonNode item : itemsNode) {
+                if (item == null || item.isNull() || !item.isObject()) {
+                    continue;
+                }
+                String slug = textOrNull(item.get("slug"));
+                if (slug == null) {
+                    continue;
+                }
+                items.add(new ComparisonItem(slug, textOrNull(item.get("highlight"))));
+            }
+        }
+        if (items.isEmpty()) {
+            return null;
+        }
+        return new ComparisonIntent(title, items);
     }
 
     private static List<String> stringList(JsonNode node) {
@@ -376,6 +441,53 @@ public class GeminiLlmClient {
         return body;
     }
 
+    Map<String, Object> buildImageRequestBody(
+            byte[] imageBytes,
+            String imageContentType,
+            String question,
+            List<VoiceHistoryMessage> history,
+            String catalogContext
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+
+        Map<String, Object> systemText = new LinkedHashMap<>();
+        systemText.put("text", buildSystemPrompt(catalogContext));
+        Map<String, Object> systemInstruction = new LinkedHashMap<>();
+        systemInstruction.put("parts", List.of(systemText));
+        body.put("system_instruction", systemInstruction);
+
+        List<Map<String, Object>> contents = new ArrayList<>();
+        for (VoiceHistoryMessage message : trimHistory(history)) {
+            if (message == null || message.content() == null || message.content().isBlank()) {
+                continue;
+            }
+            contents.add(toContent(mapRole(message.role()), message.content().trim()));
+        }
+        String prompt = question == null || question.isBlank()
+                ? "Hãy phân tích ảnh trang phục/outfit này và gợi ý sản phẩm SNIDEL phù hợp."
+                : question.trim();
+        Map<String, Object> inlineData = new LinkedHashMap<>();
+        inlineData.put("mime_type", imageContentType);
+        inlineData.put("data", Base64.getEncoder().encodeToString(imageBytes));
+        Map<String, Object> imagePart = new LinkedHashMap<>();
+        imagePart.put("inline_data", inlineData);
+        Map<String, Object> textPart = new LinkedHashMap<>();
+        textPart.put("text", prompt);
+        Map<String, Object> userContent = new LinkedHashMap<>();
+        userContent.put("role", "user");
+        userContent.put("parts", List.of(imagePart, textPart));
+        contents.add(userContent);
+        body.put("contents", contents);
+
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("maxOutputTokens", MAX_OUTPUT_TOKENS);
+        generationConfig.put("temperature", 0.3);
+        generationConfig.put("responseMimeType", "application/json");
+        generationConfig.put("responseSchema", buildResponseSchema());
+        body.put("generationConfig", generationConfig);
+        return body;
+    }
+
     static Map<String, Object> buildResponseSchema() {
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "OBJECT");
@@ -384,7 +496,7 @@ public class GeminiLlmClient {
                 "actionSize", "actionQuantity", "actionEditionCode", "actionCategorySlug",
                 "actionMaxPrice", "actionSort", "actionSearchQuery",
                 "recommendedSlugs", "recommendedSize", "outfitSlugs", "outfitTitle",
-                "outfitReason", "reply"
+                "outfitReason", "comparison", "reply"
         );
         schema.put("required", fields);
         schema.put("propertyOrdering", fields);
@@ -430,6 +542,32 @@ public class GeminiLlmClient {
                 "Tên ngắn gọn cho set đồ gợi ý khi có outfitSlugs, ngược lại null."));
         properties.put("outfitReason", describedProperty(nullableStringProperty(),
                 "Lý do phối set đồ thật ngắn gọn khi có outfitSlugs, ngược lại null."));
+        Map<String, Object> comparisonItem = new LinkedHashMap<>();
+        comparisonItem.put("type", "OBJECT");
+        comparisonItem.put("properties", Map.of(
+                "slug", describedProperty(typeProperty("STRING"),
+                        "Slug chính xác của sản phẩm trong danh sách được so sánh."),
+                "highlight", describedProperty(typeProperty("STRING"),
+                        "Một cụm ngắn 3-8 từ nêu điểm nổi bật nhất của sản phẩm này khi so sánh.")));
+        comparisonItem.put("required", List.of("slug", "highlight"));
+        comparisonItem.put("propertyOrdering", List.of("slug", "highlight"));
+        Map<String, Object> comparisonItems = new LinkedHashMap<>();
+        comparisonItems.put("type", "ARRAY");
+        comparisonItems.put("items", comparisonItem);
+        Map<String, Object> comparisonProperties = new LinkedHashMap<>();
+        comparisonProperties.put("title", describedProperty(typeProperty("STRING"),
+                "Tiêu đề ngắn gọn cho bảng so sánh, ví dụ So sánh áo tweed và cardigan."));
+        comparisonProperties.put("items", describedProperty(comparisonItems,
+                "2 đến 4 sản phẩm chính xác từ danh sách để so sánh, mỗi mục gồm slug và highlight."));
+        Map<String, Object> comparison = new LinkedHashMap<>();
+        comparison.put("type", "OBJECT");
+        comparison.put("nullable", true);
+        comparison.put("description",
+                "Chỉ điền khi khách muốn so sánh 2-4 sản phẩm (thường là các sản phẩm trong mục sản phẩm vừa xem gần đây hoặc trong danh sách); ngược lại null.");
+        comparison.put("properties", comparisonProperties);
+        comparison.put("required", List.of("title", "items"));
+        comparison.put("propertyOrdering", List.of("title", "items"));
+        properties.put("comparison", comparison);
         properties.put("reply", describedProperty(typeProperty("STRING"),
                 "Lời nói ấm áp, tự nhiên bằng tiếng Việt có dấu, 2-4 câu, tối đa khoảng 85 từ, không Markdown, không emoji, không đọc slug hay ID."));
         @SuppressWarnings("unchecked")
@@ -514,7 +652,7 @@ public class GeminiLlmClient {
                 + "Tránh lời chào máy móc kiểu 'Chào bạn, tại cửa hàng hiện có...'; hãy mở đầu bằng gợi ý thời trang cụ thể và ấm áp. "
                 + "Bạn phải trả về JSON đúng schema với các trường reply, recommendedSlugs, recommendedSize, actionType, actionSlug, "
                 + "actionVariantId, actionColor, actionSize, actionQuantity, actionEditionCode, actionCategorySlug, actionMaxPrice, "
-                + "actionSort, actionSearchQuery, outfitSlugs, outfitTitle, outfitReason. "
+                + "actionSort, actionSearchQuery, outfitSlugs, outfitTitle, outfitReason, comparison. "
                 + "Trường reply: văn nói ấm áp, tự nhiên bằng tiếng Việt có dấu, 2-4 câu, tối đa khoảng 85 từ, không Markdown, "
                 + "không emoji, không bao giờ đọc slug hay mã ID thành tiếng. "
                 + "Trường recommendedSlugs: 0-6 slug chính xác từ danh sách sản phẩm cho các sản phẩm được nhắc tới hoặc gợi ý. "
@@ -525,6 +663,8 @@ public class GeminiLlmClient {
                 + "nếu thiếu chiều cao hãy hỏi ngắn gọn một câu, không bịa số đo ngoài bảng. "
                 + "Khi khách xin gợi ý phối đồ hoặc set đồ, điền outfitSlugs gồm 2-4 slug chính xác từ danh sách sản phẩm, "
                 + "kèm outfitTitle, outfitReason và recommendedSize cho set đồ; khi không phối đồ thì outfitSlugs là mảng rỗng và outfitTitle/outfitReason là null. "
+                + "Khi khách muốn so sánh 2-4 sản phẩm (đặc biệt các sản phẩm vừa xem gần đây trong ngữ cảnh), điền trường comparison gồm title ngắn gọn và items 2-4 mục {slug, highlight} với slug chính xác từ danh sách và highlight 3-8 từ nêu điểm khác biệt nổi bật; khi không so sánh thì comparison là null. "
+                + "Khi khách gửi ảnh trang phục hoặc tủ đồ, hãy quan sát kỹ ảnh (kiểu dáng, màu sắc, chất liệu, dịp mặc) rồi tư vấn và chỉ gợi ý sản phẩm thật trong danh sách bên dưới phù hợp với ảnh. "
                 + "Đặt actionType là OPEN_PRODUCT kèm actionSlug chỉ khi khách đồng ý rõ hoặc yêu cầu mở/xem một sản phẩm cụ thể, "
                 + "hoặc muốn mua/thêm vào giỏ mà chưa nêu rõ màu và size. "
                 + "Đặt actionType là ADD_TO_CART kèm actionSlug và actionVariantId hoặc actionColor/actionSize/actionQuantity "

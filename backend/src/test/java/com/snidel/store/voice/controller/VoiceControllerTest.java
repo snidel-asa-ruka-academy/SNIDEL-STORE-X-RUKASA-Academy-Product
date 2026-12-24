@@ -325,6 +325,8 @@ class VoiceControllerTest {
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.hamcrest.Matchers.containsString("X-Voice-Action")))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        org.hamcrest.Matchers.containsString("X-Voice-Comparison")))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
                         org.hamcrest.Matchers.containsString("Retry-After")));
     }
 
@@ -507,6 +509,104 @@ class VoiceControllerTest {
         assertThat(prompt).doesNotContain("private@example.com");
         assertThat(prompt).doesNotContain("0911222333");
         assertThat(prompt).doesNotContain("Địa chỉ riêng tư");
+    }
+
+    @Test
+    void chatTts_withComparison_returnsUrlEncodedComparisonHeader() throws Exception {
+        stubCatalogWithTweedAndVay();
+        when(llmClient.chatStructured(eq("So sánh hai món này giúp mình"), any(), any(), any()))
+                .thenReturn(new GeminiLlmClient.LlmVoiceResult(
+                        "Mình so sánh hai món này cho bạn nhé.",
+                        List.of("ao-tweed-greige", "vay-hoa-nhi"),
+                        null,
+                        null,
+                        null,
+                        new GeminiLlmClient.ComparisonIntent(
+                                "So sánh áo tweed và váy hoa",
+                                List.of(
+                                        new GeminiLlmClient.ComparisonItem("ao-tweed-greige", "Chất liệu sang"),
+                                        new GeminiLlmClient.ComparisonItem("vay-hoa-nhi", "Nữ tính")))));
+        when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
+
+        String body = "{\"text\":\"So sánh hai món này giúp mình\","
+                + "\"recentSlugs\":[\"ao-tweed-greige\",\"vay-hoa-nhi\"]}";
+        var result = mockMvc.perform(post("/api/v1/voice/chat-tts")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String comparisonHeader = result.getResponse().getHeader("X-Voice-Comparison");
+        assertThat(comparisonHeader).isNotNull();
+        assertThat(comparisonHeader).doesNotContain("+");
+        String comparisonJson = URLDecoder.decode(comparisonHeader, StandardCharsets.UTF_8);
+        assertThat(comparisonJson).contains("\"title\":\"So sánh áo tweed và váy hoa\"");
+        assertThat(comparisonJson).contains("\"slug\":\"ao-tweed-greige\"");
+        assertThat(comparisonJson).contains("\"productName\":\"Áo tweed greige\"");
+        assertThat(comparisonJson).contains("\"highlight\":\"Chất liệu sang\"");
+    }
+
+    @Test
+    void stylist_withRecentSlugsParam_injectsSummaryIntoPrompt() throws Exception {
+        stubCatalogWithTweedAndVay();
+        when(sttOrchestrator.transcribe(any(), eq("audio/webm")))
+                .thenReturn(new SttFallbackOrchestrator.SttResult("So sánh giúp mình", "deepgram"));
+        when(llmClient.chatStructured(eq("So sánh giúp mình"), any(), any(), any()))
+                .thenReturn(llmResult("Mình so sánh giúp bạn nhé.", List.of(), null));
+        when(ttsClient.synthesize(any())).thenReturn(fakeMp3());
+        MockMultipartFile audio = new MockMultipartFile(
+                "audio", "voice.webm", "audio/webm",
+                "fake-audio-bytes".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/v1/voice/voice-tts")
+                        .file(audio)
+                        .param("recentSlugs", "[\"ao-tweed-greige\",\"vay-hoa-nhi\"]"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).chatStructured(any(), any(), any(), promptCaptor.capture());
+        String prompt = promptCaptor.getValue();
+        assertThat(prompt).contains("Sản phẩm khách vừa xem gần đây");
+        assertThat(prompt).contains("Áo tweed greige");
+        assertThat(prompt).contains("Váy hoa nhí");
+    }
+
+    @Test
+    void imageStylist_ok_returnsJsonWithGroundedProducts() throws Exception {
+        stubCatalogWithTweed();
+        when(llmClient.chatStructuredImage(any(), eq("image/jpeg"), eq("Hợp với mình không?"), any(), any(), any()))
+                .thenReturn(new GeminiLlmClient.LlmVoiceResult(
+                        "Tông màu này hợp với Áo tweed greige ạ.",
+                        List.of("ao-tweed-greige"),
+                        null));
+
+        MockMultipartFile image = new MockMultipartFile(
+                "image", "outfit.jpg", "image/jpeg",
+                new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0, 0, 0, 0, 0, 0, 0});
+
+        mockMvc.perform(multipart("/api/v1/voice/image-stylist")
+                        .file(image)
+                        .param("question", "Hợp với mình không?"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.replyText").value("Tông màu này hợp với Áo tweed greige ạ."))
+                .andExpect(jsonPath("$.products[0].slug").value("ao-tweed-greige"));
+    }
+
+    @Test
+    void imageStylist_invalidTypeOrSize_returns400() throws Exception {
+        MockMultipartFile badType = new MockMultipartFile(
+                "image", "outfit.gif", "image/gif",
+                new byte[]{'G', 'I', 'F', '8', '9', 'a', 0, 0, 0, 0, 0, 0});
+        mockMvc.perform(multipart("/api/v1/voice/image-stylist").file(badType))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_IMAGE_TYPE"));
+
+        MockMultipartFile fakeJpeg = new MockMultipartFile(
+                "image", "outfit.jpg", "image/jpeg",
+                "not-an-image".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart("/api/v1/voice/image-stylist").file(fakeJpeg))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_IMAGE_TYPE"));
     }
 
     @Test

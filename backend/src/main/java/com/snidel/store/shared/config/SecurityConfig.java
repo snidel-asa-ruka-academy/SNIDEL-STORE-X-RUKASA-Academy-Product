@@ -127,7 +127,8 @@ public class SecurityConfig {
                                 "/api/v1/staff/auth/login",
                                 "/api/v1/voice/stylist",
                                 "/api/v1/voice/voice-tts",
-                                "/api/v1/voice/chat-tts"
+                                "/api/v1/voice/chat-tts",
+                                "/api/v1/voice/image-stylist"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
@@ -200,7 +201,7 @@ public class SecurityConfig {
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("*"));
         cfg.setExposedHeaders(List.of("Retry-After", "X-User-Text", "X-Reply-Text", "X-Voice-STT-Provider",
-                "X-Voice-Products", "X-Voice-Outfit", "X-Voice-Action"));
+                "X-Voice-Products", "X-Voice-Outfit", "X-Voice-Action", "X-Voice-Comparison"));
         cfg.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cfg);

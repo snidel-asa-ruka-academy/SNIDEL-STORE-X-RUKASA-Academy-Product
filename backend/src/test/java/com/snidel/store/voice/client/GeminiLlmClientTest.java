@@ -92,7 +92,7 @@ class GeminiLlmClientTest {
                 "actionSize", "actionQuantity", "actionEditionCode", "actionCategorySlug",
                 "actionMaxPrice", "actionSort", "actionSearchQuery",
                 "recommendedSlugs", "recommendedSize", "outfitSlugs", "outfitTitle",
-                "outfitReason", "reply");
+                "outfitReason", "comparison", "reply");
         assertThat(schema.get("required")).isEqualTo(fields);
         assertThat(schema.get("propertyOrdering")).isEqualTo(fields);
         assertThat(((List<?>) schema.get("propertyOrdering")).indexOf("actionType"))
@@ -101,7 +101,7 @@ class GeminiLlmClientTest {
                 "reply", "recommendedSlugs", "recommendedSize", "actionType", "actionSlug",
                 "actionVariantId", "actionColor", "actionSize", "actionQuantity",
                 "actionEditionCode", "actionCategorySlug", "actionMaxPrice", "actionSort",
-                "actionSearchQuery", "outfitSlugs", "outfitTitle", "outfitReason");
+                "actionSearchQuery", "outfitSlugs", "outfitTitle", "outfitReason", "comparison");
         properties.values().forEach(property -> {
             @SuppressWarnings("unchecked")
             Map<String, Object> propertySchema = (Map<String, Object>) property;
@@ -206,5 +206,57 @@ class GeminiLlmClientTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> recommendedSize = (Map<String, Object>) properties.get("recommendedSize");
         assertThat((String) recommendedSize.get("description")).contains("XS");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> comparison = (Map<String, Object>) properties.get("comparison");
+        assertThat(comparison.get("nullable")).isEqualTo(true);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> comparisonProperties = (Map<String, Object>) comparison.get("properties");
+        assertThat(comparisonProperties).containsKeys("title", "items");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> comparisonItems = (Map<String, Object>) comparisonProperties.get("items");
+        assertThat(comparisonItems.get("type")).isEqualTo("ARRAY");
+    }
+
+    @Test
+    void parseStructuredJson_comparisonParsed() {
+        GeminiLlmClient client = client();
+        String json = "{\"reply\":\"Mình so sánh hai món này nhé.\","
+                + "\"comparison\":{\"title\":\"Áo tweed hay váy hoa\",\"items\":["
+                + "{\"slug\":\"ao-tweed\",\"highlight\":\"Chất liệu sang, dễ mặc\"},"
+                + "{\"slug\":\"vay-hoa\",\"highlight\":\"Nữ tính, nổi bật\"}]}}";
+        GeminiLlmClient.LlmVoiceResult result = client.parseLlmVoiceResult(json);
+        assertThat(result.comparison()).isNotNull();
+        assertThat(result.comparison().title()).isEqualTo("Áo tweed hay váy hoa");
+        assertThat(result.comparison().items()).extracting(GeminiLlmClient.ComparisonItem::slug)
+                .containsExactly("ao-tweed", "vay-hoa");
+        assertThat(result.comparison().items()).extracting(GeminiLlmClient.ComparisonItem::highlight)
+                .containsExactly("Chất liệu sang, dễ mặc", "Nữ tính, nổi bật");
+    }
+
+    @Test
+    void parseStructuredJson_comparisonWithNoValidItemsBecomesNull() {
+        GeminiLlmClient client = client();
+        String json = "{\"reply\":\"Mình gợi ý thêm nhé.\",\"comparison\":{\"title\":\"So sánh\",\"items\":[]}}";
+        GeminiLlmClient.LlmVoiceResult result = client.parseLlmVoiceResult(json);
+        assertThat(result.comparison()).isNull();
+    }
+
+    @Test
+    void buildImageRequestBody_usesInlineDataAndPrompt() {
+        GeminiLlmClient client = client();
+        byte[] imageBytes = new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01, 0x02};
+        Map<String, Object> body = client.buildImageRequestBody(
+                imageBytes, "image/jpeg", "Gợi ý đồ hợp với ảnh", List.of(), "catalog");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> contents = (List<Map<String, Object>>) body.get("contents");
+        assertThat(contents).hasSize(1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> parts = (List<Map<String, Object>>) contents.get(0).get("parts");
+        assertThat(parts).hasSize(2);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> inlineData = (Map<String, Object>) parts.get(0).get("inline_data");
+        assertThat(inlineData.get("mime_type")).isEqualTo("image/jpeg");
+        assertThat(inlineData.get("data")).isEqualTo("/9j/AQI=");
+        assertThat(parts.get(1).get("text")).isEqualTo("Gợi ý đồ hợp với ảnh");
     }
 }

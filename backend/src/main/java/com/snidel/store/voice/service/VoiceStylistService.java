@@ -14,6 +14,7 @@ import com.snidel.store.voice.client.ElevenLabsTtsClient;
 import com.snidel.store.voice.client.GeminiLlmClient;
 import com.snidel.store.voice.client.SttFallbackOrchestrator;
 import com.snidel.store.voice.dto.VoiceAction;
+import com.snidel.store.voice.dto.VoiceComparisonCard;
 import com.snidel.store.voice.dto.VoiceHistoryMessage;
 import com.snidel.store.voice.dto.VoiceOutfitCard;
 import com.snidel.store.voice.dto.VoiceProductCard;
@@ -41,6 +42,8 @@ public class VoiceStylistService {
 
     private static final int MAX_RECOMMENDED = 6;
     private static final int MAX_OUTFIT_ITEMS = 4;
+    private static final int MAX_COMPARISON_ITEMS = 4;
+    private static final int MAX_RECENT_SLUGS = 6;
     private static final int MAX_PURCHASED_ITEMS = 3;
     private static final int RECENT_ORDER_FETCH_LIMIT = 5;
     private static final Set<OrderStatus> EXCLUDED_ORDER_STATUSES = Set.of(
@@ -93,8 +96,14 @@ public class VoiceStylistService {
     public VoiceTurnResult processAudio(byte[] audioBytes, String contentType,
                                         List<VoiceHistoryMessage> history, String editionCode,
                                         String firebaseUid) {
+        return processAudio(audioBytes, contentType, history, editionCode, firebaseUid, List.of());
+    }
+
+    public VoiceTurnResult processAudio(byte[] audioBytes, String contentType,
+                                        List<VoiceHistoryMessage> history, String editionCode,
+                                        String firebaseUid, List<String> recentSlugs) {
         SttFallbackOrchestrator.SttResult stt = sttOrchestrator.transcribe(audioBytes, contentType);
-        return processTurn(stt.text(), history, editionCode, stt.provider(), firebaseUid);
+        return processTurn(stt.text(), history, editionCode, stt.provider(), firebaseUid, recentSlugs);
     }
 
     public VoiceTurnResult processText(String userText, List<VoiceHistoryMessage> history, String editionCode) {
@@ -103,7 +112,33 @@ public class VoiceStylistService {
 
     public VoiceTurnResult processText(String userText, List<VoiceHistoryMessage> history, String editionCode,
                                        String firebaseUid) {
-        return processTurn(userText, history, editionCode, null, firebaseUid);
+        return processTurn(userText, history, editionCode, null, firebaseUid, List.of());
+    }
+
+    public VoiceTurnResult processText(String userText, List<VoiceHistoryMessage> history, String editionCode,
+                                       String firebaseUid, List<String> recentSlugs) {
+        return processTurn(userText, history, editionCode, null, firebaseUid, recentSlugs);
+    }
+
+    public VoiceTurnResult processImage(
+            byte[] imageBytes,
+            String imageContentType,
+            String question,
+            String editionCode,
+            String firebaseUid
+    ) {
+        VoiceCatalogContextService.CatalogSnapshot snapshot = catalogContextService.buildCatalogSnapshot(editionCode);
+        String promptContext = snapshot.promptContext() + buildPurchaseHistoryContext(firebaseUid);
+        GeminiLlmClient.LlmVoiceResult llmResult = llmClient.chatStructuredImage(
+                imageBytes, imageContentType, question, List.of(), editionCode, promptContext);
+        String sanitizedReply = TtsTextSanitizer.sanitizeForTts(llmResult.reply());
+
+        List<VoiceProductCard> products = resolveRecommendedProducts(llmResult, snapshot, sanitizedReply);
+        VoiceAction action = resolveAction(llmResult.action(), snapshot);
+        products = ensureActionProductIncluded(products, action, snapshot);
+        VoiceOutfitCard outfit = resolveOutfit(llmResult, snapshot);
+        VoiceComparisonCard comparison = resolveComparison(llmResult, snapshot);
+        return new VoiceTurnResult(question, sanitizedReply, null, null, products, action, outfit, comparison);
     }
 
     private VoiceTurnResult processTurn(
@@ -111,10 +146,13 @@ public class VoiceStylistService {
             List<VoiceHistoryMessage> history,
             String editionCode,
             String sttProvider,
-            String firebaseUid
+            String firebaseUid,
+            List<String> recentSlugs
     ) {
         VoiceCatalogContextService.CatalogSnapshot snapshot = catalogContextService.buildCatalogSnapshot(editionCode);
-        String promptContext = snapshot.promptContext() + buildPurchaseHistoryContext(firebaseUid);
+        String promptContext = snapshot.promptContext()
+                + buildPurchaseHistoryContext(firebaseUid)
+                + buildRecentSlugsContext(recentSlugs, snapshot);
         GeminiLlmClient.LlmVoiceResult llmResult = llmClient.chatStructured(
                 userText, history, editionCode, promptContext);
         String sanitizedReply = TtsTextSanitizer.sanitizeForTts(llmResult.reply());
@@ -124,7 +162,108 @@ public class VoiceStylistService {
         VoiceAction action = resolveAction(llmResult.action(), snapshot);
         products = ensureActionProductIncluded(products, action, snapshot);
         VoiceOutfitCard outfit = resolveOutfit(llmResult, snapshot);
-        return new VoiceTurnResult(userText, sanitizedReply, sttProvider, body, products, action, outfit);
+        VoiceComparisonCard comparison = resolveComparison(llmResult, snapshot);
+        return new VoiceTurnResult(userText, sanitizedReply, sttProvider, body, products, action, outfit, comparison);
+    }
+
+    private String buildRecentSlugsContext(
+            List<String> recentSlugs,
+            VoiceCatalogContextService.CatalogSnapshot snapshot
+    ) {
+        if (recentSlugs == null || recentSlugs.isEmpty()
+                || snapshot == null || snapshot.productsBySlug() == null || snapshot.productsBySlug().isEmpty()) {
+            return "";
+        }
+        Map<String, ProductSummaryResponse> productsBySlug = snapshot.productsBySlug();
+        List<String> summaries = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (String rawSlug : recentSlugs) {
+            String slug = trimToNull(rawSlug);
+            if (slug == null || !seen.add(slug)) {
+                continue;
+            }
+            ProductSummaryResponse product = productsBySlug.get(slug);
+            if (product == null || product.status() != CatalogStatus.ACTIVE) {
+                continue;
+            }
+            StringBuilder summary = new StringBuilder(safeName(product.name()));
+            if (product.categoryName() != null && !product.categoryName().isBlank()) {
+                summary.append(" (").append(product.categoryName().trim());
+                if (product.editionCode() != null && !product.editionCode().isBlank()) {
+                    summary.append(", edition ").append(product.editionCode().trim());
+                }
+                summary.append(")");
+            } else if (product.editionCode() != null && !product.editionCode().isBlank()) {
+                summary.append(" (edition ").append(product.editionCode().trim()).append(")");
+            }
+            if (product.basePrice() != null) {
+                summary.append(" giá ").append(product.basePrice().stripTrailingZeros().toPlainString()).append(" VND");
+            }
+            summary.append(product.inStock() ? ", còn hàng" : ", hết hàng");
+            summaries.add(summary.toString());
+            if (summaries.size() >= MAX_RECENT_SLUGS) {
+                break;
+            }
+        }
+        if (summaries.isEmpty()) {
+            return "";
+        }
+        return "\n\nSản phẩm khách vừa xem gần đây (dùng để so sánh thông minh khi khách hỏi, chỉ nhắc tới sản phẩm có trong danh sách): "
+                + String.join("; ", summaries) + ".";
+    }
+
+    private VoiceComparisonCard resolveComparison(
+            GeminiLlmClient.LlmVoiceResult llmResult,
+            VoiceCatalogContextService.CatalogSnapshot snapshot
+    ) {
+        GeminiLlmClient.ComparisonIntent intent = llmResult == null ? null : llmResult.comparison();
+        if (intent == null || intent.items() == null || intent.items().isEmpty()) {
+            return null;
+        }
+        Map<String, ProductSummaryResponse> productsBySlug = snapshot.productsBySlug();
+        if (productsBySlug == null || productsBySlug.isEmpty()) {
+            return null;
+        }
+        List<VoiceComparisonCard.Item> items = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (GeminiLlmClient.ComparisonItem candidate : intent.items()) {
+            if (candidate == null) {
+                continue;
+            }
+            String slug = trimToNull(candidate.slug());
+            if (slug == null || !seen.add(slug)) {
+                continue;
+            }
+            ProductSummaryResponse product = productsBySlug.get(slug);
+            if (product == null || product.status() != CatalogStatus.ACTIVE) {
+                continue;
+            }
+            items.add(new VoiceComparisonCard.Item(
+                    product.id(),
+                    product.slug(),
+                    product.name(),
+                    product.basePrice(),
+                    product.editionCode(),
+                    product.categoryName(),
+                    product.inStock(),
+                    trimToNull(candidate.highlight())
+            ));
+            if (items.size() >= MAX_COMPARISON_ITEMS) {
+                break;
+            }
+        }
+        if (items.size() < 2) {
+            return null;
+        }
+        String title = trimToNull(intent.title());
+        if (title == null) {
+            title = "So sánh sản phẩm SNIDEL";
+        }
+        return new VoiceComparisonCard(title, items);
+    }
+
+    private static String safeName(String name) {
+        return name == null || name.isBlank() ? "Sản phẩm SNIDEL" : name.trim();
     }
 
     private String buildPurchaseHistoryContext(String firebaseUid) {
@@ -529,14 +668,15 @@ public class VoiceStylistService {
             StreamingResponseBody body,
             List<VoiceProductCard> products,
             VoiceAction action,
-            VoiceOutfitCard outfit
+            VoiceOutfitCard outfit,
+            VoiceComparisonCard comparison
     ) {
         public VoiceTurnResult {
             products = products == null ? List.of() : List.copyOf(products);
         }
 
         public VoiceTurnResult(String userText, String replyText, String sttProvider, StreamingResponseBody body) {
-            this(userText, replyText, sttProvider, body, List.of(), null, null);
+            this(userText, replyText, sttProvider, body, List.of(), null, null, null);
         }
 
         public VoiceTurnResult(
@@ -547,7 +687,19 @@ public class VoiceStylistService {
                 List<VoiceProductCard> products,
                 VoiceAction action
         ) {
-            this(userText, replyText, sttProvider, body, products, action, null);
+            this(userText, replyText, sttProvider, body, products, action, null, null);
+        }
+
+        public VoiceTurnResult(
+                String userText,
+                String replyText,
+                String sttProvider,
+                StreamingResponseBody body,
+                List<VoiceProductCard> products,
+                VoiceAction action,
+                VoiceOutfitCard outfit
+        ) {
+            this(userText, replyText, sttProvider, body, products, action, outfit, null);
         }
     }
 }
