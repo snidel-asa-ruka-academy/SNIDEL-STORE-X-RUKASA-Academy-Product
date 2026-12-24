@@ -72,7 +72,7 @@ public class ElevenLabsTtsClient {
             base = base.substring(0, base.length() - 1);
         }
         String voiceId = properties.tts().voiceId() == null || properties.tts().voiceId().isBlank()
-                ? "pJN0JrgGn3lXPoDMQTIR"
+                ? "hpp4J3VqNfWAUOO0d1Us"
                 : properties.tts().voiceId().trim();
         String modelId = properties.tts().modelId() == null || properties.tts().modelId().isBlank()
                 ? "eleven_flash_v2_5"

@@ -115,7 +115,7 @@ public record VoiceProperties(
         @ConstructorBinding
         public Tts {
             elevenLabsApiKey = nullToEmpty(elevenLabsApiKey);
-            voiceId = orDefault(voiceId, "pJN0JrgGn3lXPoDMQTIR");
+            voiceId = orDefault(voiceId, "hpp4J3VqNfWAUOO0d1Us");
             modelId = orDefault(modelId, "eleven_flash_v2_5");
             baseUrl = orDefault(baseUrl, "https://api.elevenlabs.io/v1");
         }
@@ -125,7 +125,7 @@ public record VoiceProperties(
         }
 
         public Tts(String elevenLabsApiKey) {
-            this(elevenLabsApiKey, "pJN0JrgGn3lXPoDMQTIR", "eleven_flash_v2_5",
+            this(elevenLabsApiKey, "hpp4J3VqNfWAUOO0d1Us", "eleven_flash_v2_5",
                     "https://api.elevenlabs.io/v1");
         }
     }
