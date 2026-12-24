@@ -5,6 +5,7 @@ import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
+import com.snidel.store.review.api.ReviewApi;
 import com.snidel.store.shared.dto.PageResponse;
 import com.snidel.store.voucher.api.VoucherApi;
 import com.snidel.store.voucher.api.VoucherSummary;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,19 +52,31 @@ public class VoiceCatalogContextService {
 
     private final CatalogApi catalogApi;
     private final VoucherApi voucherApi;
+    private final ReviewApi reviewApi;
 
     @Autowired
-    public VoiceCatalogContextService(CatalogApi catalogApi, ObjectProvider<VoucherApi> voucherApiProvider) {
-        this(catalogApi, voucherApiProvider != null ? voucherApiProvider.getIfAvailable() : null);
+    public VoiceCatalogContextService(
+            CatalogApi catalogApi,
+            ObjectProvider<VoucherApi> voucherApiProvider,
+            ObjectProvider<ReviewApi> reviewApiProvider
+    ) {
+        this(catalogApi,
+                voucherApiProvider != null ? voucherApiProvider.getIfAvailable() : null,
+                reviewApiProvider != null ? reviewApiProvider.getIfAvailable() : null);
     }
 
     public VoiceCatalogContextService(CatalogApi catalogApi, VoucherApi voucherApi) {
+        this(catalogApi, voucherApi, null);
+    }
+
+    public VoiceCatalogContextService(CatalogApi catalogApi, VoucherApi voucherApi, ReviewApi reviewApi) {
         this.catalogApi = catalogApi;
         this.voucherApi = voucherApi;
+        this.reviewApi = reviewApi;
     }
 
     public VoiceCatalogContextService(CatalogApi catalogApi) {
-        this(catalogApi, (VoucherApi) null);
+        this(catalogApi, (VoucherApi) null, (ReviewApi) null);
     }
 
     public String buildCatalogContext(String editionCode) {
@@ -104,6 +118,7 @@ public class VoiceCatalogContextService {
                 );
             }
 
+            Map<String, String> reviewSummaries = reviewSection(productsBySlug.keySet());
             StringBuilder builder = new StringBuilder();
             builder.append("Danh sách sản phẩm thật đang bán (chỉ được nhắc tới các sản phẩm này, không bịa thêm sản phẩm):");
             NumberFormat vnd = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
@@ -141,6 +156,10 @@ public class VoiceCatalogContextService {
                 if (!inStockVariantTexts.isEmpty()) {
                     builder.append(" | Biến thể còn hàng: ").append(String.join("; ", inStockVariantTexts));
                 }
+                String reviewSummary = product.slug() != null ? reviewSummaries.get(product.slug().trim()) : null;
+                if (reviewSummary != null && !reviewSummary.isBlank()) {
+                    builder.append(" | ").append(reviewSummary.trim());
+                }
             }
             builder.append(System.lineSeparator()).append(System.lineSeparator())
                     .append(voucherSection())
@@ -155,6 +174,19 @@ public class VoiceCatalogContextService {
                     Map.of(),
                     Map.of()
             );
+        }
+    }
+
+    private Map<String, String> reviewSection(Collection<String> slugs) {
+        if (reviewApi == null || slugs == null || slugs.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            Map<String, String> summaries = reviewApi.buildSummaryTexts(slugs);
+            return summaries != null ? summaries : Map.of();
+        } catch (RuntimeException ex) {
+            log.warn("Không tải được đánh giá cho voice grounding: {}", ex.getMessage());
+            return Map.of();
         }
     }
 
