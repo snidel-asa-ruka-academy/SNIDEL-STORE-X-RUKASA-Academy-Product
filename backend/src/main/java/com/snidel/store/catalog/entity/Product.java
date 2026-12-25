@@ -71,7 +71,7 @@ public class Product {
     @Column(name = "preorder_release_at")
     private Instant preorderReleaseAt;
 
-    @Column(name = "preorder_deposit_percent")
+    @Column(name = "preorder_deposit_percent", columnDefinition = "TINYINT UNSIGNED")
     private Integer preorderDepositPercent;
 
     @CreatedDate
