@@ -122,9 +122,17 @@ public class SecurityConfig {
                                 "/api/v1/categories",
                                 "/api/v1/gifts/*",
                                 "/api/v1/fit-check/*",
+                                "/api/v1/lookbooks/feed",
                                 "/api/v1/lookbooks/*",
+                                "/api/v1/challenges/active",
+                                "/api/v1/promotions/active",
+                                "/api/v1/locations",
+                                "/api/v1/cms/blocks",
+                                "/api/v1/styling-appointments/slots",
                                 "/api/v1/products",
                                 "/api/v1/products/*/reviews",
+                                "/api/v1/products/*/reviews/summary",
+                                "/api/v1/products/*/availability",
                                 "/api/v1/products/*/size-twin",
                                 "/api/v1/products/**",
                                 "/api/v1/orders/shipping-quote",
@@ -152,6 +160,7 @@ public class SecurityConfig {
                                 "/api/v1/returns",
                                 "/api/v1/restock-subscriptions",
                                 "/api/v1/vouchers/preview",
+                                "/api/v1/promotions/evaluate",
                                 "/api/v1/payments/sepay/webhook",
                                 "/api/v1/webhooks/carriers/ghn",
                                 "/api/v1/events/batch",
@@ -161,6 +170,7 @@ public class SecurityConfig {
                                 "/api/v1/voice/voice-tts",
                                 "/api/v1/voice/chat-tts",
                                 "/api/v1/voice/image-stylist",
+                                "/api/v1/voice/actions/*",
                                 "/api/v1/try-on"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "CSKH", "MERCHANDISER", "ADMIN")

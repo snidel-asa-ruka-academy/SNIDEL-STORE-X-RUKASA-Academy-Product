@@ -65,13 +65,13 @@ class MySqlOrderFlowIntegrationTest {
     @Autowired private PaymentService paymentService;
 
     @Test
-    void flywayMigrationAndHibernateValidation_createAll36Tables() {
+    void flywayMigrationAndHibernateValidation_createAll50Tables() {
         Long tables = jdbcClient.sql(
                         "SELECT COUNT(*) FROM information_schema.tables "
                                 + "WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'")
                 .query(Long.class)
                 .single();
-        assertThat(tables).isEqualTo(36L);
+        assertThat(tables).isEqualTo(50L);
     }
 
     @Test

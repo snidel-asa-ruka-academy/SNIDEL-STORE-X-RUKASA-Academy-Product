@@ -2317,6 +2317,365 @@ paths:
           description: OK
         '401':
           description: Unauthorized
+  /api/v1/admin/appointments:
+    get:
+      tags: [appointment]
+      operationId: get_api_v1_admin_appointments
+      summary: Auto-synced from StylingAppointmentController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/appointments/{code}:
+    patch:
+      tags: [appointment]
+      operationId: patch_api_v1_admin_appointments_code
+      summary: Auto-synced from StylingAppointmentController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/appointments/{code}/client-profile:
+    get:
+      tags: [appointment]
+      operationId: get_api_v1_admin_appointments_code_client_profile
+      summary: Auto-synced from StylingAppointmentController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/cms/blocks:
+    get:
+      tags: [cms]
+      operationId: get_api_v1_admin_cms_blocks
+      summary: Auto-synced from EditorialCmsController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/cms/blocks/{key}:
+    put:
+      tags: [cms]
+      operationId: put_api_v1_admin_cms_blocks_key
+      summary: Auto-synced from EditorialCmsController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/insights/v2:
+    get:
+      tags: [admin]
+      operationId: get_api_v1_admin_insights_v2
+      summary: Auto-synced from AdminMerchandisingV2Controller
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/locations/{code}/stocks:
+    patch:
+      tags: [bopis]
+      operationId: patch_api_v1_admin_locations_code_stocks
+      summary: Auto-synced from LocationController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/lookbooks/{id}/moderation:
+    patch:
+      tags: [lookbook]
+      operationId: patch_api_v1_admin_lookbooks_id_moderation
+      summary: Auto-synced from CommunityLookbookController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/promotions:
+    get:
+      tags: [promotion]
+      operationId: get_api_v1_admin_promotions
+      summary: Auto-synced from PromotionController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    post:
+      tags: [promotion]
+      operationId: post_api_v1_admin_promotions
+      summary: Auto-synced from PromotionController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/promotions/{id}/status:
+    patch:
+      tags: [promotion]
+      operationId: patch_api_v1_admin_promotions_id_status
+      summary: Auto-synced from PromotionController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/challenges/active:
+    get:
+      tags: [lookbook]
+      operationId: get_api_v1_challenges_active
+      summary: Auto-synced from CommunityLookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet/calendar:
+    get:
+      tags: [closet]
+      operationId: get_api_v1_closet_calendar
+      summary: Auto-synced from ClosetV2Controller
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    post:
+      tags: [closet]
+      operationId: post_api_v1_closet_calendar
+      summary: Auto-synced from ClosetV2Controller
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet/calendar/{id}:
+    delete:
+      tags: [closet]
+      operationId: delete_api_v1_closet_calendar_id
+      summary: Auto-synced from ClosetV2Controller
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet/items/upload:
+    post:
+      tags: [closet]
+      operationId: post_api_v1_closet_items_upload
+      summary: Auto-synced from ClosetV2Controller
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet/wear:
+    post:
+      tags: [closet]
+      operationId: post_api_v1_closet_wear
+      summary: Auto-synced from ClosetV2Controller
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/cms/blocks:
+    get:
+      tags: [cms]
+      operationId: get_api_v1_cms_blocks
+      summary: Auto-synced from EditorialCmsController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/creators/{userId}/follow:
+    post:
+      tags: [lookbook]
+      operationId: post_api_v1_creators_userId_follow
+      summary: Auto-synced from CommunityLookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/locations:
+    get:
+      tags: [bopis]
+      operationId: get_api_v1_locations
+      summary: Auto-synced from LocationController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/feed:
+    get:
+      tags: [lookbook]
+      operationId: get_api_v1_lookbooks_feed
+      summary: Auto-synced from CommunityLookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/{slug}/clone:
+    post:
+      tags: [lookbook]
+      operationId: post_api_v1_lookbooks_slug_clone
+      summary: Auto-synced from CommunityLookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/{slug}/like:
+    post:
+      tags: [lookbook]
+      operationId: post_api_v1_lookbooks_slug_like
+      summary: Auto-synced from CommunityLookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/products/{slug}/availability:
+    get:
+      tags: [bopis]
+      operationId: get_api_v1_products_slug_availability
+      summary: Auto-synced from LocationController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/products/{slug}/reviews/summary:
+    get:
+      tags: [review]
+      operationId: get_api_v1_products_slug_reviews_summary
+      summary: Auto-synced from ReviewSummaryController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/promotions/active:
+    get:
+      tags: [promotion]
+      operationId: get_api_v1_promotions_active
+      summary: Auto-synced from PromotionController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/promotions/evaluate:
+    post:
+      tags: [promotion]
+      operationId: post_api_v1_promotions_evaluate
+      summary: Auto-synced from PromotionController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/styling-appointments:
+    post:
+      tags: [appointment]
+      operationId: post_api_v1_styling_appointments
+      summary: Auto-synced from StylingAppointmentController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/styling-appointments/me:
+    get:
+      tags: [appointment]
+      operationId: get_api_v1_styling_appointments_me
+      summary: Auto-synced from StylingAppointmentController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/styling-appointments/slots:
+    get:
+      tags: [appointment]
+      operationId: get_api_v1_styling_appointments_slots
+      summary: Auto-synced from StylingAppointmentController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/users/me/preferences:
+    get:
+      tags: [retention]
+      operationId: get_api_v1_users_me_preferences
+      summary: Auto-synced from RetentionController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    patch:
+      tags: [retention]
+      operationId: patch_api_v1_users_me_preferences
+      summary: Auto-synced from RetentionController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/voice/actions/best-voucher:
+    post:
+      tags: [voice]
+      operationId: post_api_v1_voice_actions_best_voucher
+      summary: Auto-synced from VoiceActionProposalController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/voice/actions/validate-fit-check:
+    post:
+      tags: [voice]
+      operationId: post_api_v1_voice_actions_validate_fit_check
+      summary: Auto-synced from VoiceActionProposalController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
 components:
   securitySchemes:
     firebaseBearer:
