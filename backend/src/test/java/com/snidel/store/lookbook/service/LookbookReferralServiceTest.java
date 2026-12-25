@@ -107,8 +107,8 @@ class LookbookReferralServiceTest {
         assertThat(response.id()).isEqualTo(1L);
         assertThat(response.shareSlug()).isEqualTo(SHARE_SLUG);
         assertThat(response.orderCode()).isEqualTo(ORDER_CODE);
-        assertThat(response.status()).isEqualTo("RECORDED");
-        assertThat(response.rewardVoucherCode()).isNull();
+        assertThat(response.status()).isEqualTo("REWARDED");
+        assertThat(response.rewardVoucherCode()).isEqualTo("WELCOME10");
         assertThat(response.createdAt()).isEqualTo(CREATED_AT);
     }
 
@@ -122,6 +122,7 @@ class LookbookReferralServiceTest {
 
         LookbookReferralResponse response = service.record(FIREBASE_UID, new RecordLookbookReferralRequest(SHARE_SLUG, ORDER_CODE));
 
+        assertThat(response.status()).isEqualTo("RECORDED");
         assertThat(response.rewardVoucherCode()).isEqualTo("LB-REWARD-1");
         verify(referralRepository, never()).saveAndFlush(any());
     }
@@ -177,6 +178,8 @@ class LookbookReferralServiceTest {
         LookbookReferralResponse response = service.record(FIREBASE_UID, new RecordLookbookReferralRequest(SHARE_SLUG, ORDER_CODE));
 
         assertThat(response.id()).isEqualTo(2L);
+        assertThat(response.status()).isEqualTo("REWARDED");
+        assertThat(response.rewardVoucherCode()).isEqualTo("WELCOME10");
     }
 
     @Test

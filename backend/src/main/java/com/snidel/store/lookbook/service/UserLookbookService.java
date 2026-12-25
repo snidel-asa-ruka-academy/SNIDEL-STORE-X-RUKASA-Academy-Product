@@ -14,6 +14,7 @@ import com.snidel.store.lookbook.dto.response.LookbookItemResponse;
 import com.snidel.store.lookbook.dto.response.LookbookResponse;
 import com.snidel.store.lookbook.entity.UserLookbook;
 import com.snidel.store.lookbook.entity.UserLookbookItem;
+import com.snidel.store.lookbook.repository.LookbookReferralRepository;
 import com.snidel.store.lookbook.repository.UserLookbookItemRepository;
 import com.snidel.store.lookbook.repository.UserLookbookRepository;
 import com.snidel.store.shared.exception.BadRequestException;
@@ -52,6 +53,7 @@ public class UserLookbookService {
 
     private final UserLookbookRepository lookbookRepository;
     private final UserLookbookItemRepository itemRepository;
+    private final LookbookReferralRepository lookbookReferralRepository;
     private final ProductRepository productRepository;
     private final ProductImageRepository productImageRepository;
     private final IdentityApi identityApi;
@@ -87,7 +89,7 @@ public class UserLookbookService {
         List<UserLookbookItem> savedItems = itemRepository.saveAll(items);
 
         Map<Long, String> primaryImages = loadPrimaryImages(productIds);
-        return toResponse(saved, savedItems, productsById, primaryImages, user.fullName());
+        return toResponse(saved, savedItems, productsById, primaryImages, user.fullName(), 0L);
     }
 
     @Transactional(readOnly = true)
@@ -117,7 +119,8 @@ public class UserLookbookService {
                         itemsByLookbookId.getOrDefault(lookbook.getId(), List.of()),
                         productsById,
                         primaryImages,
-                        user.fullName()
+                        user.fullName(),
+                        lookbookReferralRepository.countByLookbookId(lookbook.getId())
                 ))
                 .toList();
     }
@@ -142,7 +145,14 @@ public class UserLookbookService {
                 .map(User::getFullName)
                 .orElse("");
 
-        return toResponse(lookbook, items, productsById, primaryImages, creatorName);
+        return toResponse(
+                lookbook,
+                items,
+                productsById,
+                primaryImages,
+                creatorName,
+                lookbookReferralRepository.countByLookbookId(lookbook.getId())
+        );
     }
 
     @Transactional
@@ -252,7 +262,8 @@ public class UserLookbookService {
             List<UserLookbookItem> items,
             Map<Long, Product> productsById,
             Map<Long, String> primaryImages,
-            String creatorName
+            String creatorName,
+            long referralCount
     ) {
         List<LookbookItemResponse> itemResponses = new ArrayList<>();
         BigDecimal totalPrice = BigDecimal.ZERO;
@@ -287,7 +298,8 @@ public class UserLookbookService {
                 lookbook.isPublic(),
                 itemResponses,
                 totalPrice,
-                lookbook.getCreatedAt()
+                lookbook.getCreatedAt(),
+                referralCount
         );
     }
 

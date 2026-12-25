@@ -14,6 +14,7 @@ import com.snidel.store.lookbook.dto.request.CreateLookbookRequest;
 import com.snidel.store.lookbook.dto.response.LookbookResponse;
 import com.snidel.store.lookbook.entity.UserLookbook;
 import com.snidel.store.lookbook.entity.UserLookbookItem;
+import com.snidel.store.lookbook.repository.LookbookReferralRepository;
 import com.snidel.store.lookbook.repository.UserLookbookItemRepository;
 import com.snidel.store.lookbook.repository.UserLookbookRepository;
 import com.snidel.store.shared.exception.BadRequestException;
@@ -53,6 +54,8 @@ class UserLookbookServiceTest {
     private UserLookbookRepository lookbookRepository;
     @Mock
     private UserLookbookItemRepository itemRepository;
+    @Mock
+    private LookbookReferralRepository lookbookReferralRepository;
     @Mock
     private ProductRepository productRepository;
     @Mock
@@ -200,12 +203,14 @@ class UserLookbookServiceTest {
                 .thenReturn(List.of(product(1L, "p1", "1000000"), product(2L, "p2", "2000000")));
         when(productImageRepository.findByProductIdInOrderByIsPrimaryDescDisplayOrderAscIdAsc(List.of(1L, 2L)))
                 .thenReturn(List.of());
+        when(lookbookReferralRepository.countByLookbookId(50L)).thenReturn(4L);
 
         List<LookbookResponse> result = service.getMine(FIREBASE_UID);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).totalPrice()).isEqualByComparingTo("3000000");
         assertThat(result.get(0).viewCount()).isEqualTo(3);
+        assertThat(result.get(0).referralCount()).isEqualTo(4L);
     }
 
     @Test
@@ -220,6 +225,7 @@ class UserLookbookServiceTest {
         User creator = User.builder().firebaseUid("fire-uid-1").email("an@example.com").fullName("Nguyen An").build();
         creator.setId(USER_ID);
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(creator));
+        when(lookbookReferralRepository.countByLookbookId(50L)).thenReturn(2L);
 
         LookbookResponse response = service.getByShareSlug("my-select-abc123");
 
@@ -227,6 +233,7 @@ class UserLookbookServiceTest {
         assertThat(response.viewCount()).isEqualTo(4);
         assertThat(response.creatorName()).isEqualTo("Nguyen An");
         assertThat(response.items()).hasSize(1);
+        assertThat(response.referralCount()).isEqualTo(2L);
     }
 
     @Test

@@ -23,6 +23,8 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class LookbookReferralService {
 
+    private static final String REWARD_VOUCHER_CODE = "WELCOME10";
+
     private final LookbookReferralRepository referralRepository;
     private final UserLookbookRepository lookbookRepository;
     private final OrderRepository orderRepository;
@@ -74,7 +76,8 @@ public class LookbookReferralService {
                 .shareSlug(shareSlug)
                 .orderCode(orderCode)
                 .buyerUserId(order.getUserId())
-                .status(LookbookReferral.STATUS_RECORDED)
+                .rewardVoucherCode(REWARD_VOUCHER_CODE)
+                .status(LookbookReferral.STATUS_REWARDED)
                 .build();
         return toResponse(referralRepository.saveAndFlush(referral));
     }

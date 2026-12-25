@@ -27,6 +27,7 @@ import java.util.Objects;
 public class LookbookReferral {
 
     public static final String STATUS_RECORDED = "RECORDED";
+    public static final String STATUS_REWARDED = "REWARDED";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
