@@ -33,6 +33,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Page<Order> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
 
+    boolean existsByUserIdAndStatusNotIn(Long userId, Collection<OrderStatus> statuses);
+
+    boolean existsByGuestEmailAndStatusNotIn(String guestEmail, Collection<OrderStatus> statuses);
+
     Page<Order> findByUserIdAndStatusOrderByCreatedAtDesc(Long userId, OrderStatus status, Pageable pageable);
 
     List<Order> findByUserIdIn(Collection<Long> userIds);

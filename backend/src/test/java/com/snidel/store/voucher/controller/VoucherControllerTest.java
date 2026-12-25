@@ -53,14 +53,14 @@ class VoucherControllerTest {
         return new ActiveVoucherResponse(
                 1L, "WELCOME10", "Giảm 10% tối đa 300.000₫", null, DiscountType.PERCENT,
                 new BigDecimal("10"), new BigDecimal("300000"), BigDecimal.ZERO,
-                null, null, true, new BigDecimal("300000"), BigDecimal.ZERO);
+                1, true, null, null, true, new BigDecimal("300000"), BigDecimal.ZERO);
     }
 
     private static VoucherResponse adminVoucher() {
         return new VoucherResponse(
                 1L, "WELCOME10", "Giảm 10% tối đa 300.000₫", null, DiscountType.PERCENT,
                 new BigDecimal("10"), new BigDecimal("300000"), BigDecimal.ZERO,
-                null, 0, null, null, null, true,
+                null, 1, true, 0, null, null, null, true,
                 Instant.parse("2026-12-01T00:00:00Z"), Instant.parse("2026-12-01T00:00:00Z"));
     }
 

@@ -12,6 +12,7 @@ import com.snidel.store.order.domain.OrderStateMachine;
 import com.snidel.store.order.domain.ShipmentStatus;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.dto.request.CancelOrderRequest;
+import com.snidel.store.order.dto.request.GuestCancelOrderRequest;
 import com.snidel.store.order.dto.request.GuestOrderItemInput;
 import com.snidel.store.order.dto.request.GuestOrderLookupRequest;
 import com.snidel.store.order.dto.request.PlaceGuestOrderRequest;
@@ -31,6 +32,7 @@ import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.payment.api.PaymentMethod;
 import com.snidel.store.payment.api.PaymentStatus;
 import com.snidel.store.payment.domain.PaymentTransactionStatus;
+import com.snidel.store.payment.dto.response.PaymentStatusResponse;
 import com.snidel.store.shared.config.SePayProperties;
 import com.snidel.store.shared.event.PaymentWebhookVerifiedEvent;
 import com.snidel.store.shared.exception.ConflictException;
@@ -105,7 +107,7 @@ class OrderServiceTest {
                 transactionTemplate,
                 clock
         );
-        queryService = new OrderQueryService(orderRepository, orderItemRepository, support, identityApi);
+        queryService = new OrderQueryService(orderRepository, orderItemRepository, support, identityApi, paymentApi);
         lifecycleService = new OrderLifecycleService(
                 orderRepository,
                 shipmentRepository,
@@ -428,5 +430,116 @@ class OrderServiceTest {
         assertThat(res.order().orderCode()).isEqualTo("SO-2026-555555");
         assertThat(res.payment().requiresRedirect()).isFalse();
         verify(cartApi, org.mockito.Mockito.never()).clearCartByUserId(1L);
+    }
+
+    private Order guestOrder(String code, OrderStatus status) {
+        Order order = Order.builder()
+                .orderCode(code)
+                .status(status)
+                .guestEmail("guest@snidel.vn")
+                .guestPhone("0909123456")
+                .paymentMethod(PaymentMethod.SEPAY)
+                .paymentStatus(PaymentStatus.UNPAID)
+                .paymentExpiresAt(Instant.now().plus(10, ChronoUnit.MINUTES))
+                .subtotal(new BigDecimal("2000000"))
+                .shippingFee(BigDecimal.ZERO)
+                .totalAmount(new BigDecimal("2000000"))
+                .recipientName("My")
+                .recipientPhone("0909123456")
+                .shippingAddressSnapshot("Q1")
+                .build();
+        order.setId(20L);
+        return order;
+    }
+
+    @Test
+    void getGuestPaymentStatus_wrongContactThrows404_andCorrectContactDelegatesToPaymentApi() {
+        Order order = guestOrder("SO-2026-121212", OrderStatus.PENDING);
+        when(orderRepository.findByOrderCode("SO-2026-121212")).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> queryService.getGuestPaymentStatus(
+                new GuestOrderLookupRequest("SO-2026-121212", "wrong@snidel.vn")))
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code").isEqualTo("ORDER_NOT_FOUND");
+
+        PaymentStatusResponse expected = new PaymentStatusResponse(
+                "SO-2026-121212", PaymentMethod.SEPAY, PaymentStatus.PAID, new BigDecimal("2000000"), Instant.now());
+        when(paymentApi.getGuestPaymentStatus("SO-2026-121212")).thenReturn(expected);
+
+        PaymentStatusResponse res = queryService.getGuestPaymentStatus(
+                new GuestOrderLookupRequest("SO-2026-121212", " GUEST@snidel.vn "));
+        assertThat(res.paymentStatus()).isEqualTo(PaymentStatus.PAID);
+    }
+
+    @Test
+    void cancelGuestOrder_restocksAndMarksPaymentsCancelled_withCustomerHistory() {
+        Order order = guestOrder("SO-2026-131313", OrderStatus.CONFIRMED);
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-131313")).thenReturn(Optional.of(order));
+        when(orderItemRepository.findByOrderIdOrderByIdAsc(20L)).thenReturn(List.of(
+                OrderItem.builder().orderId(20L).productId(1L).variantId(9L)
+                        .productNameSnapshot("P").skuSnapshot("S").colorSnapshot("C").sizeSnapshot("F")
+                        .unitPrice(new BigDecimal("2000000")).quantity(1).lineTotal(new BigDecimal("2000000")).build()
+        ));
+        when(shipmentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(20L)).thenReturn(List.of());
+        when(historyRepository.findByOrderIdOrderByCreatedAtAscIdAsc(20L)).thenReturn(List.of());
+
+        OrderDetailResponse res = lifecycleService.cancelGuestOrder(
+                new GuestCancelOrderRequest("SO-2026-131313", "0909123456", "Đổi ý"));
+
+        assertThat(res.status()).isEqualTo(OrderStatus.CANCELLED);
+        verify(catalogApi).increaseStock(9L, 1);
+        verify(paymentApi).markOrderPaymentsTerminal(20L, PaymentTransactionStatus.CANCELLED);
+        verify(historyRepository).save(org.mockito.ArgumentMatchers.argThat(h ->
+                h.getFromStatus() == OrderStatus.CONFIRMED
+                        && h.getToStatus() == OrderStatus.CANCELLED
+                        && h.getActorType() == ActorType.CUSTOMER));
+    }
+
+    @Test
+    void cancelGuestOrder_wrongContactThrows404_andInvalidStatusThrows409() {
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-141414")).thenReturn(Optional.of(
+                guestOrder("SO-2026-141414", OrderStatus.PENDING)));
+
+        assertThatThrownBy(() -> lifecycleService.cancelGuestOrder(
+                new GuestCancelOrderRequest("SO-2026-141414", "wrong@snidel.vn", null)))
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code").isEqualTo("ORDER_NOT_FOUND");
+
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-151515")).thenReturn(Optional.of(
+                guestOrder("SO-2026-151515", OrderStatus.SHIPPING)));
+
+        assertThatThrownBy(() -> lifecycleService.cancelGuestOrder(
+                new GuestCancelOrderRequest("SO-2026-151515", "guest@snidel.vn", null)))
+                .isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo("INVALID_ORDER_TRANSITION");
+    }
+
+    @Test
+    void retryGuestPayment_requiresSepayPendingUnpaidUnexpired() {
+        Order order = guestOrder("SO-2026-161616", OrderStatus.PENDING);
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-161616")).thenReturn(Optional.of(order));
+        PaymentSessionResponse session = new PaymentSessionResponse(
+                PaymentMethod.SEPAY, true, "https://pay.example/abc", null);
+        when(paymentApi.retrySePayPayment(20L, "SO-2026-161616", new BigDecimal("2000000")))
+                .thenReturn(session);
+
+        PaymentSessionResponse res = lifecycleService.retryGuestPayment(
+                new GuestOrderLookupRequest("SO-2026-161616", "0909123456"));
+        assertThat(res.checkoutUrl()).isEqualTo("https://pay.example/abc");
+
+        Order shipping = guestOrder("SO-2026-171717", OrderStatus.SHIPPING);
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-171717")).thenReturn(Optional.of(shipping));
+        assertThatThrownBy(() -> lifecycleService.retryGuestPayment(
+                new GuestOrderLookupRequest("SO-2026-171717", "guest@snidel.vn")))
+                .isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo("PAYMENT_RETRY_NOT_ALLOWED");
+
+        Order expired = guestOrder("SO-2026-181818", OrderStatus.PENDING);
+        expired.setPaymentExpiresAt(Instant.now().minus(5, ChronoUnit.MINUTES));
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-181818")).thenReturn(Optional.of(expired));
+        assertThatThrownBy(() -> lifecycleService.retryGuestPayment(
+                new GuestOrderLookupRequest("SO-2026-181818", "guest@snidel.vn")))
+                .isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo("PAYMENT_SESSION_EXPIRED");
     }
 }

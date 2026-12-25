@@ -40,6 +40,11 @@ public record UpsertVoucherRequest(
         @Min(value = 1, message = "Giới hạn lượt dùng phải lớn hơn hoặc bằng 1.")
         Integer usageLimit,
 
+        @Min(value = 1, message = "Giới hạn mỗi người dùng phải lớn hơn hoặc bằng 1.")
+        Integer perUserLimit,
+
+        Boolean firstOrderOnly,
+
         Instant startsAt,
 
         Instant expiresAt,

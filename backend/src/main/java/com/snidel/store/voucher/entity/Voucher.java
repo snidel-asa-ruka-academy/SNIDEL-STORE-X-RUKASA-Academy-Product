@@ -60,6 +60,12 @@ public class Voucher {
     @Column(name = "usage_limit")
     private Integer usageLimit;
 
+    @Column(name = "per_user_limit")
+    private Integer perUserLimit;
+
+    @Column(name = "first_order_only", nullable = false)
+    private boolean firstOrderOnly = false;
+
     @Column(name = "used_count", nullable = false)
     private Integer usedCount = 0;
 
@@ -90,6 +96,8 @@ public class Voucher {
             BigDecimal maxDiscount,
             BigDecimal minOrderAmount,
             Integer usageLimit,
+            Integer perUserLimit,
+            Boolean firstOrderOnly,
             Integer usedCount,
             Instant startsAt,
             Instant expiresAt,
@@ -103,6 +111,8 @@ public class Voucher {
         this.maxDiscount = maxDiscount;
         this.minOrderAmount = minOrderAmount != null ? minOrderAmount : BigDecimal.ZERO;
         this.usageLimit = usageLimit;
+        this.perUserLimit = perUserLimit;
+        this.firstOrderOnly = firstOrderOnly != null && firstOrderOnly;
         this.usedCount = usedCount != null ? usedCount : 0;
         this.startsAt = startsAt;
         this.expiresAt = expiresAt;

@@ -10,6 +10,7 @@ import com.snidel.store.order.service.OrderQueryService;
 import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.payment.api.PaymentMethod;
 import com.snidel.store.payment.api.PaymentStatus;
+import com.snidel.store.payment.dto.response.PaymentStatusResponse;
 import com.snidel.store.shared.config.SecurityConfig;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.GlobalExceptionHandler;
@@ -186,5 +187,68 @@ class OrderControllerTest {
                         .content("{\"recipientName\":\"My\",\"recipientPhone\":\"0912345678\",\"shippingAddress\":\"1 Le Loi\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ORDER_ALREADY_DISPATCHED"));
+    }
+
+    @Test
+    void guestPaymentStatus_public_returns200_andWrongContactReturns404() throws Exception {
+        PaymentStatusResponse status = new PaymentStatusResponse(
+                "SO-2026-100001", PaymentMethod.SEPAY, PaymentStatus.PAID, new BigDecimal("3490000"), Instant.now());
+        when(orderQueryService.getGuestPaymentStatus(any())).thenReturn(status);
+
+        mockMvc.perform(post("/api/v1/orders/guest/payment-status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderCode\":\"SO-2026-100001\",\"contact\":\"guest@snidel.vn\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentStatus").value("PAID"));
+
+        when(orderQueryService.getGuestPaymentStatus(any()))
+                .thenThrow(new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
+
+        mockMvc.perform(post("/api/v1/orders/guest/payment-status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderCode\":\"SO-2026-100001\",\"contact\":\"wrong@snidel.vn\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    void guestCancel_public_returns200_andInvalidStatusReturns409() throws Exception {
+        when(orderLifecycleService.cancelGuestOrder(any())).thenReturn(samplePlaceResponse().order());
+
+        mockMvc.perform(post("/api/v1/orders/guest/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderCode\":\"SO-2026-100001\",\"contact\":\"0909123456\",\"reason\":\"Đổi ý\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderCode").value("SO-2026-100001"));
+
+        when(orderLifecycleService.cancelGuestOrder(any()))
+                .thenThrow(new ConflictException("INVALID_ORDER_TRANSITION", "Không thể hủy đơn."));
+
+        mockMvc.perform(post("/api/v1/orders/guest/cancel")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderCode\":\"SO-2026-100001\",\"contact\":\"0909123456\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_ORDER_TRANSITION"));
+    }
+
+    @Test
+    void guestPaymentRetry_public_returns200_andWrongContactReturns404() throws Exception {
+        when(orderLifecycleService.retryGuestPayment(any())).thenReturn(
+                new PaymentSessionResponse(PaymentMethod.SEPAY, true, "https://pay.example/abc", null));
+
+        mockMvc.perform(post("/api/v1/orders/guest/payment/retry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderCode\":\"SO-2026-100001\",\"contact\":\"guest@snidel.vn\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checkoutUrl").value("https://pay.example/abc"));
+
+        when(orderLifecycleService.retryGuestPayment(any()))
+                .thenThrow(new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
+
+        mockMvc.perform(post("/api/v1/orders/guest/payment/retry")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderCode\":\"SO-2026-100001\",\"contact\":\"wrong@snidel.vn\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
     }
 }

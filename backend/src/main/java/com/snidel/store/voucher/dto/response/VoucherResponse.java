@@ -15,6 +15,8 @@ public record VoucherResponse(
         BigDecimal maxDiscount,
         BigDecimal minOrderAmount,
         Integer usageLimit,
+        Integer perUserLimit,
+        boolean firstOrderOnly,
         Integer usedCount,
         Integer remainingUses,
         Instant startsAt,

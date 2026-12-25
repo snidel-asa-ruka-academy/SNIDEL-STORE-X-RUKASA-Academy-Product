@@ -319,7 +319,8 @@ public class OrderPlacementService {
             if (voucherApi == null) {
                 throw new BadRequestException("VOUCHER_UNAVAILABLE", "Chức năng mã giảm giá chưa sẵn sàng.", "voucherCode");
             }
-            AppliedVoucher applied = voucherApi.applyAndConsumeForOrder(voucherCode, subtotal, shippingFee);
+            AppliedVoucher applied = voucherApi.applyAndConsumeForOrder(
+                    voucherCode, subtotal, shippingFee, userId, guestEmail);
             appliedVoucherCode = applied.code();
             discountAmount = applied.discountAmount() != null ? applied.discountAmount() : BigDecimal.ZERO;
             BigDecimal shippingDiscount = applied.shippingDiscount() != null
@@ -375,6 +376,9 @@ public class OrderPlacementService {
         }
         orderItemRepository.saveAll(entities);
         orderSupport.recordHistory(savedOrder.getId(), null, OrderStatus.PENDING, ActorType.CUSTOMER, userId, "Đơn hàng mới được tạo.");
+        if (appliedVoucherCode != null) {
+            voucherApi.recordVoucherUsage(appliedVoucherCode, savedOrder.getId(), userId, guestEmail);
+        }
 
         PaymentSessionResponse paymentSession = paymentApi.initiatePayment(
                 savedOrder.getId(),

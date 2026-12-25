@@ -1,6 +1,7 @@
 package com.snidel.store.catalog.api;
 
 import com.snidel.store.catalog.dto.request.AddProductImageRequest;
+import com.snidel.store.catalog.dto.request.UpdateProductImageRequest;
 import com.snidel.store.catalog.dto.request.UpsertCategoryRequest;
 import com.snidel.store.catalog.dto.request.UpsertProductRequest;
 import com.snidel.store.catalog.dto.request.UpsertVariantRequest;
@@ -9,6 +10,7 @@ import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductImageResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
+import com.snidel.store.catalog.dto.response.StockMovementResponse;
 import com.snidel.store.shared.dto.PageResponse;
 import org.springframework.data.domain.Pageable;
 
@@ -46,6 +48,12 @@ public interface CatalogApi {
     ProductVariantResponse updateVariant(Long variantId, UpsertVariantRequest request);
 
     ProductImageResponse addProductImage(Long productId, AddProductImageRequest request);
+
+    ProductImageResponse updateProductImage(Long productId, Long imageId, UpdateProductImageRequest request);
+
+    void deleteProductImage(Long productId, Long imageId);
+
+    List<StockMovementResponse> listVariantStockMovements(Long variantId);
 
     default Optional<ProductDetailResponse> findPublicProductBySlug(String slug) {
         return Optional.empty();

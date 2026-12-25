@@ -7,6 +7,8 @@ import com.snidel.store.order.domain.OrderStateMachine;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.domain.ShipmentStatus;
 import com.snidel.store.order.dto.request.CancelOrderRequest;
+import com.snidel.store.order.dto.request.GuestCancelOrderRequest;
+import com.snidel.store.order.dto.request.GuestOrderLookupRequest;
 import com.snidel.store.order.dto.request.TransitionOrderStatusRequest;
 import com.snidel.store.order.dto.request.UpdateShippingAddressRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
@@ -78,6 +80,71 @@ public class OrderLifecycleService {
         ));
 
         return orderSupport.buildOrderDetail(order);
+    }
+
+    @Transactional
+    public OrderDetailResponse cancelGuestOrder(GuestCancelOrderRequest request) {
+        Order order = requireGuestOrderForUpdate(request.orderCode(), request.contact());
+
+        OrderStatus previous = order.getStatus();
+        stateMachine.validateTransition(previous, OrderStatus.CANCELLED, false);
+
+        String reason = normalizeBlankToNull(request.reason());
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setCancelReason(reason != null ? reason : "Khách hàng yêu cầu hủy đơn.");
+        order.setCancelledBy(ActorType.CUSTOMER);
+        orderRepository.save(order);
+
+        orderSupport.restockOrderItems(order.getId());
+        paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.CANCELLED);
+        orderSupport.recordHistory(order.getId(), previous, OrderStatus.CANCELLED, ActorType.CUSTOMER, null, order.getCancelReason());
+
+        eventPublisher.publishEvent(new OrderStatusChangedEvent(
+                order.getId(),
+                order.getOrderCode(),
+                order.getUserId(),
+                order.getGuestEmail(),
+                previous.name(),
+                OrderStatus.CANCELLED.name(),
+                order.getCancelReason()
+        ));
+
+        return orderSupport.buildOrderDetail(order);
+    }
+
+    @Transactional
+    public PaymentSessionResponse retryGuestPayment(GuestOrderLookupRequest request) {
+        Order order = requireGuestOrderForUpdate(request.orderCode(), request.contact());
+
+        if (order.getPaymentMethod() != PaymentMethod.SEPAY) {
+            throw new ConflictException("PAYMENT_RETRY_NOT_ALLOWED", "Chỉ hỗ trợ tạo lại phiên thanh toán cho đơn SePay.");
+        }
+        if (order.getStatus() != OrderStatus.PENDING || order.getPaymentStatus() != PaymentStatus.UNPAID) {
+            throw new ConflictException("PAYMENT_RETRY_NOT_ALLOWED", "Đơn hàng không còn ở trạng thái chờ thanh toán.");
+        }
+        if (order.getPaymentExpiresAt() == null || !Instant.now(clock).isBefore(order.getPaymentExpiresAt())) {
+            throw new ConflictException("PAYMENT_SESSION_EXPIRED", "Phiên thanh toán của đơn hàng đã hết hạn.");
+        }
+
+        return paymentApi.retrySePayPayment(order.getId(), order.getOrderCode(), order.getTotalAmount());
+    }
+
+    private Order requireGuestOrderForUpdate(String orderCode, String rawContact) {
+        String code = orderCode.trim();
+        String contact = rawContact.trim();
+
+        Order order = orderRepository.findByOrderCodeForUpdate(code)
+                .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng khớp với thông tin tra cứu."));
+
+        boolean matchesEmail = order.getGuestEmail() != null
+                && order.getGuestEmail().equalsIgnoreCase(contact);
+        boolean matchesPhone = order.getGuestPhone() != null
+                && order.getGuestPhone().equals(contact);
+
+        if (!matchesEmail && !matchesPhone) {
+            throw new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng khớp với thông tin tra cứu.");
+        }
+        return order;
     }
 
     @Transactional

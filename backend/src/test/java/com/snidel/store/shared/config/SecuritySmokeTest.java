@@ -12,10 +12,12 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -70,6 +72,15 @@ class SecuritySmokeTest {
         @GetMapping("/api/v1/admin/lookbooks")
         String adminLookbooks() {
             return "admin-lookbooks";
+        }
+
+        @PostMapping({
+                "/api/v1/orders/guest/payment-status",
+                "/api/v1/orders/guest/cancel",
+                "/api/v1/orders/guest/payment/retry"
+        })
+        String guestOrderActions() {
+            return "guest-ok";
         }
     }
 
@@ -138,5 +149,18 @@ class SecuritySmokeTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void guestOrderActions_withoutToken_arePublicNot401() throws Exception {
+        for (String path : new String[]{
+                "/api/v1/orders/guest/payment-status",
+                "/api/v1/orders/guest/cancel",
+                "/api/v1/orders/guest/payment/retry"
+        }) {
+            mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string("guest-ok"));
+        }
     }
 }

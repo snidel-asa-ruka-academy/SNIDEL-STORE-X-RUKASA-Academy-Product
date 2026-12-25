@@ -2,6 +2,7 @@ package com.snidel.store.order.controller;
 
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.dto.request.CancelOrderRequest;
+import com.snidel.store.order.dto.request.GuestCancelOrderRequest;
 import com.snidel.store.order.dto.request.GuestOrderLookupRequest;
 import com.snidel.store.order.dto.request.PlaceGuestOrderRequest;
 import com.snidel.store.order.dto.request.PlaceOrderRequest;
@@ -14,6 +15,7 @@ import com.snidel.store.order.service.OrderLifecycleService;
 import com.snidel.store.order.service.OrderPlacementService;
 import com.snidel.store.order.service.OrderQueryService;
 import com.snidel.store.payment.api.PaymentSessionResponse;
+import com.snidel.store.payment.dto.response.PaymentStatusResponse;
 import com.snidel.store.shared.dto.PageResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -80,6 +82,33 @@ public class OrderController {
     ) {
         guestOrderRateLimiter.assertAllowed(clientIp(httpRequest));
         return orderQueryService.lookupGuestOrder(request);
+    }
+
+    @PostMapping("/guest/payment-status")
+    public PaymentStatusResponse getGuestPaymentStatus(
+            @Valid @RequestBody GuestOrderLookupRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        guestOrderRateLimiter.assertAllowed(clientIp(httpRequest));
+        return orderQueryService.getGuestPaymentStatus(request);
+    }
+
+    @PostMapping("/guest/cancel")
+    public OrderDetailResponse cancelGuestOrder(
+            @Valid @RequestBody GuestCancelOrderRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        guestOrderRateLimiter.assertAllowed(clientIp(httpRequest));
+        return orderLifecycleService.cancelGuestOrder(request);
+    }
+
+    @PostMapping("/guest/payment/retry")
+    public PaymentSessionResponse retryGuestPayment(
+            @Valid @RequestBody GuestOrderLookupRequest request,
+            HttpServletRequest httpRequest
+    ) {
+        guestOrderRateLimiter.assertAllowed(clientIp(httpRequest));
+        return orderLifecycleService.retryGuestPayment(request);
     }
 
     @GetMapping("/{orderCode}")

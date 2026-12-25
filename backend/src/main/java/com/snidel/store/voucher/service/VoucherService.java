@@ -1,5 +1,7 @@
 package com.snidel.store.voucher.service;
 
+import com.snidel.store.order.domain.OrderStatus;
+import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
@@ -13,7 +15,9 @@ import com.snidel.store.voucher.dto.response.ActiveVoucherResponse;
 import com.snidel.store.voucher.dto.response.VoucherPreviewResponse;
 import com.snidel.store.voucher.dto.response.VoucherResponse;
 import com.snidel.store.voucher.entity.Voucher;
+import com.snidel.store.voucher.entity.VoucherUsage;
 import com.snidel.store.voucher.repository.VoucherRepository;
+import com.snidel.store.voucher.repository.VoucherUsageRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.NumberFormat;
+import java.util.Set;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -34,7 +39,12 @@ public class VoucherService implements VoucherApi {
 
     private static final BigDecimal HUNDRED = new BigDecimal("100");
 
+    private static final Set<OrderStatus> NON_CANCELLED_EXCLUDED = Set.of(
+            OrderStatus.CANCELLED, OrderStatus.REJECTED, OrderStatus.DELIVERY_FAILED);
+
     private final VoucherRepository voucherRepository;
+    private final VoucherUsageRepository voucherUsageRepository;
+    private final OrderRepository orderRepository;
     private final Clock clock;
 
     // ---------------------------------------------------------------------
@@ -62,6 +72,8 @@ public class VoucherService implements VoucherApi {
                             v.getDiscountValue(),
                             v.getMaxDiscount(),
                             nonNegative(v.getMinOrderAmount()),
+                            v.getPerUserLimit(),
+                            v.isFirstOrderOnly(),
                             v.getStartsAt(),
                             v.getExpiresAt(),
                             eligible,
@@ -118,6 +130,13 @@ public class VoucherService implements VoucherApi {
     @Override
     @Transactional
     public AppliedVoucher applyAndConsumeForOrder(String code, BigDecimal subtotal, BigDecimal shippingFee) {
+        return applyAndConsumeForOrder(code, subtotal, shippingFee, null, null);
+    }
+
+    @Override
+    @Transactional
+    public AppliedVoucher applyAndConsumeForOrder(
+            String code, BigDecimal subtotal, BigDecimal shippingFee, Long userId, String guestEmail) {
         String normalizedCode = normalizeCode(code);
         BigDecimal safeSubtotal = nonNegative(subtotal);
         BigDecimal safeShippingFee = nonNegative(shippingFee);
@@ -134,6 +153,8 @@ public class VoucherService implements VoucherApi {
             }
             throw new BadRequestException("VOUCHER_INVALID", evaluation.reason(), "voucherCode");
         }
+
+        checkUserLimits(voucher, userId, guestEmail);
 
         int updated = voucherRepository.incrementUsedCountIfAvailable(normalizedCode, now);
         if (updated == 0) {
@@ -153,6 +174,29 @@ public class VoucherService implements VoucherApi {
     }
 
     // ---------------------------------------------------------------------
+    // Redemption ledger
+    // ---------------------------------------------------------------------
+
+    @Override
+    @Transactional
+    public void recordVoucherUsage(String voucherCode, Long orderId, Long userId, String guestEmail) {
+        if (voucherCode == null || orderId == null) {
+            return;
+        }
+        voucherRepository.findByCode(normalizeCode(voucherCode)).ifPresent(voucher -> {
+            if (voucherUsageRepository.existsByVoucherIdAndOrderId(voucher.getId(), orderId)) {
+                return;
+            }
+            voucherUsageRepository.save(VoucherUsage.builder()
+                    .voucher(voucher)
+                    .orderId(orderId)
+                    .userId(userId)
+                    .guestEmail(normalizeGuestEmail(guestEmail))
+                    .build());
+        });
+    }
+
+    // ---------------------------------------------------------------------
     // Admin CRUD
     // ---------------------------------------------------------------------
 
@@ -160,6 +204,41 @@ public class VoucherService implements VoucherApi {
         return voucherRepository.findAllByOrderByCreatedAtDescIdDesc().stream()
                 .map(VoucherService::toResponse)
                 .toList();
+    }
+
+    private void checkUserLimits(Voucher voucher, Long userId, String guestEmail) {
+        if (voucher.getPerUserLimit() != null) {
+            long used = userId != null
+                    ? voucherUsageRepository.countByVoucherIdAndUserId(voucher.getId(), userId)
+                    : voucherUsageRepository.countByVoucherIdAndGuestEmail(
+                            voucher.getId(), normalizeGuestEmail(guestEmail));
+            if (used >= voucher.getPerUserLimit()) {
+                throw new ConflictException(
+                        "VOUCHER_USER_LIMIT_REACHED",
+                        "Bạn đã sử dụng hết số lượt cho phép của mã giảm giá này.",
+                        "voucherCode"
+                );
+            }
+        }
+        if (voucher.isFirstOrderOnly()) {
+            boolean hasPriorOrder = userId != null
+                    ? orderRepository.existsByUserIdAndStatusNotIn(userId, NON_CANCELLED_EXCLUDED)
+                    : guestEmail != null
+                            ? orderRepository.existsByGuestEmailAndStatusNotIn(
+                                    normalizeGuestEmail(guestEmail), NON_CANCELLED_EXCLUDED)
+                            : false;
+            if (hasPriorOrder) {
+                throw new BadRequestException(
+                        "VOUCHER_FIRST_ORDER_ONLY",
+                        "Mã giảm giá này chỉ áp dụng cho đơn hàng đầu tiên của bạn.",
+                        "voucherCode"
+                );
+            }
+        }
+    }
+
+    private static String normalizeGuestEmail(String guestEmail) {
+        return guestEmail == null ? null : guestEmail.trim().toLowerCase(Locale.ROOT);
     }
 
     @Transactional
@@ -178,6 +257,8 @@ public class VoucherService implements VoucherApi {
                 .maxDiscount(request.discountType() == DiscountType.PERCENT ? request.maxDiscount() : null)
                 .minOrderAmount(nonNegative(request.minOrderAmount()))
                 .usageLimit(request.usageLimit())
+                .perUserLimit(request.perUserLimit())
+                .firstOrderOnly(request.firstOrderOnly() != null && request.firstOrderOnly())
                 .usedCount(0)
                 .startsAt(request.startsAt())
                 .expiresAt(request.expiresAt())
@@ -205,6 +286,8 @@ public class VoucherService implements VoucherApi {
         voucher.setMaxDiscount(request.discountType() == DiscountType.PERCENT ? request.maxDiscount() : null);
         voucher.setMinOrderAmount(nonNegative(request.minOrderAmount()));
         voucher.setUsageLimit(request.usageLimit());
+        voucher.setPerUserLimit(request.perUserLimit());
+        voucher.setFirstOrderOnly(Boolean.TRUE.equals(request.firstOrderOnly()));
         voucher.setStartsAt(request.startsAt());
         voucher.setExpiresAt(request.expiresAt());
         if (request.active() != null) {
@@ -277,6 +360,9 @@ public class VoucherService implements VoucherApi {
         }
         if (request.usageLimit() != null && request.usageLimit() < 1) {
             throw new BadRequestException("INVALID_VOUCHER", "Giới hạn lượt dùng phải lớn hơn hoặc bằng 1.", "usageLimit");
+        }
+        if (request.perUserLimit() != null && request.perUserLimit() < 1) {
+            throw new BadRequestException("INVALID_VOUCHER", "Giới hạn mỗi người dùng phải lớn hơn hoặc bằng 1.", "perUserLimit");
         }
         if (request.startsAt() != null && request.expiresAt() != null
                 && !request.expiresAt().isAfter(request.startsAt())) {
@@ -381,6 +467,8 @@ public class VoucherService implements VoucherApi {
                 v.getMaxDiscount(),
                 nonNegative(v.getMinOrderAmount()),
                 v.getUsageLimit(),
+                v.getPerUserLimit(),
+                v.isFirstOrderOnly(),
                 v.getUsedCount(),
                 remainingUses,
                 v.getStartsAt(),

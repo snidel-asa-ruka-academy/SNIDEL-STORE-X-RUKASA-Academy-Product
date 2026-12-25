@@ -2,6 +2,7 @@ package com.snidel.store.admin.controller;
 
 import com.snidel.store.catalog.api.CatalogApi;
 import com.snidel.store.catalog.dto.request.AddProductImageRequest;
+import com.snidel.store.catalog.dto.request.UpdateProductImageRequest;
 import com.snidel.store.catalog.dto.request.UpsertCategoryRequest;
 import com.snidel.store.catalog.dto.request.UpsertProductRequest;
 import com.snidel.store.catalog.dto.request.UpsertVariantRequest;
@@ -10,6 +11,7 @@ import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductImageResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
+import com.snidel.store.catalog.dto.response.StockMovementResponse;
 import com.snidel.store.shared.dto.PageResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -111,5 +113,28 @@ public class AdminCatalogController {
             @Valid @RequestBody AddProductImageRequest request
     ) {
         return catalogApi.addProductImage(productId, request);
+    }
+
+    @PatchMapping("/products/{productId}/images/{imageId}")
+    public ProductImageResponse updateProductImage(
+            @PathVariable Long productId,
+            @PathVariable Long imageId,
+            @Valid @RequestBody UpdateProductImageRequest request
+    ) {
+        return catalogApi.updateProductImage(productId, imageId, request);
+    }
+
+    @DeleteMapping("/products/{productId}/images/{imageId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteProductImage(
+            @PathVariable Long productId,
+            @PathVariable Long imageId
+    ) {
+        catalogApi.deleteProductImage(productId, imageId);
+    }
+
+    @GetMapping("/variants/{variantId}/stock-movements")
+    public List<StockMovementResponse> listVariantStockMovements(@PathVariable Long variantId) {
+        return catalogApi.listVariantStockMovements(variantId);
     }
 }

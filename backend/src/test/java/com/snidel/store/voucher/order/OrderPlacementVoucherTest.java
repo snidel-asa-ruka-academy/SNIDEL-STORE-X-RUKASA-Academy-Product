@@ -24,6 +24,7 @@ import com.snidel.store.shared.config.SePayProperties;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.voucher.api.AppliedVoucher;
 import com.snidel.store.voucher.api.VoucherApi;
+import com.snidel.store.voucher.entity.VoucherUsage;
 import com.snidel.store.voucher.domain.DiscountType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +48,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -122,7 +126,8 @@ class OrderPlacementVoucherTest {
                 .thenReturn(Optional.of(new AddressSnapshot(5L, "Anh", "0909123456", "72 Le Thanh Ton, Q1")));
         when(catalogApi.findVariantSnapshots(anyCollection())).thenReturn(Map.of(
                 10L, variant(10L, new BigDecimal("2500000"))));
-        when(voucherApi.applyAndConsumeForOrder("SNIDEL200", new BigDecimal("2500000"), BigDecimal.ZERO))
+        when(voucherApi.applyAndConsumeForOrder(
+                "SNIDEL200", new BigDecimal("2500000"), BigDecimal.ZERO, 1L, null))
                 .thenReturn(new AppliedVoucher("SNIDEL200", DiscountType.FIXED,
                         new BigDecimal("200000"), BigDecimal.ZERO));
         when(paymentApi.initiatePayment(eq(99L), any(), eq(PaymentMethod.COD), eq(new BigDecimal("2300000"))))
@@ -143,14 +148,17 @@ class OrderPlacementVoucherTest {
         assertThat(saved.getShippingFee()).isEqualByComparingTo("0");
         assertThat(saved.getDiscountAmount()).isEqualByComparingTo("200000");
         assertThat(saved.getTotalAmount()).isEqualByComparingTo("2300000");
-        verify(voucherApi).applyAndConsumeForOrder("SNIDEL200", new BigDecimal("2500000"), BigDecimal.ZERO);
+        verify(voucherApi).applyAndConsumeForOrder(
+                "SNIDEL200", new BigDecimal("2500000"), BigDecimal.ZERO, 1L, null);
+        verify(voucherApi).recordVoucherUsage("SNIDEL200", 99L, 1L, null);
     }
 
     @Test
     void placeGuestOrder_withFreeshipVoucher_reducesShippingFee() {
         when(catalogApi.findVariantSnapshots(anyCollection())).thenReturn(Map.of(
                 10L, variant(10L, new BigDecimal("1500000"))));
-        when(voucherApi.applyAndConsumeForOrder("FREESHIP", new BigDecimal("1500000"), new BigDecimal("30000")))
+        when(voucherApi.applyAndConsumeForOrder(
+                "FREESHIP", new BigDecimal("1500000"), new BigDecimal("30000"), null, "guest@snidel.vn"))
                 .thenReturn(new AppliedVoucher("FREESHIP", DiscountType.FREESHIP,
                         BigDecimal.ZERO, new BigDecimal("30000")));
         when(paymentApi.initiatePayment(eq(99L), any(), eq(PaymentMethod.COD), eq(new BigDecimal("1500000"))))
@@ -170,6 +178,7 @@ class OrderPlacementVoucherTest {
         assertThat(saved.getShippingFee()).isEqualByComparingTo("0");
         assertThat(saved.getDiscountAmount()).isEqualByComparingTo("0");
         assertThat(saved.getTotalAmount()).isEqualByComparingTo("1500000");
+        verify(voucherApi).recordVoucherUsage("FREESHIP", 99L, null, "guest@snidel.vn");
     }
 
     @Test
@@ -181,7 +190,8 @@ class OrderPlacementVoucherTest {
                 .thenReturn(Optional.of(new AddressSnapshot(5L, "Anh", "0909123456", "72 Le Thanh Ton, Q1")));
         when(catalogApi.findVariantSnapshots(anyCollection())).thenReturn(Map.of(
                 10L, variant(10L, new BigDecimal("1000000"))));
-        when(voucherApi.applyAndConsumeForOrder("EXPIRED", new BigDecimal("1000000"), new BigDecimal("30000")))
+        when(voucherApi.applyAndConsumeForOrder(
+                "EXPIRED", new BigDecimal("1000000"), new BigDecimal("30000"), 1L, null))
                 .thenThrow(new BadRequestException("VOUCHER_INVALID", "Mã giảm giá đã hết hạn.", "voucherCode"));
 
         assertThatThrownBy(() -> placementService.placeOrder(
@@ -213,7 +223,7 @@ class OrderPlacementVoucherTest {
         );
 
         assertThat(res).isNotNull();
-        verify(voucherApi, never()).applyAndConsumeForOrder(any(), any(), any());
+        verify(voucherApi, never()).applyAndConsumeForOrder(any(), any(), any(), any(), any());
         ArgumentCaptor<Order> captor = ArgumentCaptor.forClass(Order.class);
         verify(orderRepository).saveAndFlush(captor.capture());
         Order saved = captor.getValue();
@@ -221,5 +231,30 @@ class OrderPlacementVoucherTest {
         assertThat(saved.getDiscountAmount()).isEqualByComparingTo("0");
         assertThat(saved.getShippingFee()).isEqualByComparingTo("30000");
         assertThat(saved.getTotalAmount()).isEqualByComparingTo("1030000");
+    }
+
+    @Test
+    void placeOrder_withVoucher_usageRecordingFailureStillPlacesOrder() {
+        when(identityApi.requireActiveUser("uid-1"))
+                .thenReturn(new AuthenticatedUser(1L, "uid-1", "a@snidel.vn", "Anh", "CUSTOMER", false));
+        when(cartApi.getCartItemsForCheckout(1L)).thenReturn(List.of(new CartCheckoutItem(1L, 10L, 1)));
+        when(identityApi.findAddressSnapshot(1L, 5L))
+                .thenReturn(Optional.of(new AddressSnapshot(5L, "Anh", "0909123456", "72 Le Thanh Ton, Q1")));
+        when(catalogApi.findVariantSnapshots(anyCollection())).thenReturn(Map.of(
+                10L, variant(10L, new BigDecimal("2500000"))));
+        when(voucherApi.applyAndConsumeForOrder(
+                "SNIDEL200", new BigDecimal("2500000"), BigDecimal.ZERO, 1L, null))
+                .thenReturn(new AppliedVoucher("SNIDEL200", DiscountType.FIXED,
+                        new BigDecimal("200000"), BigDecimal.ZERO));
+        doThrow(new IllegalStateException("ledger down"))
+                .when(voucherApi).recordVoucherUsage(anyString(), anyLong(), any(), any());
+
+        assertThatThrownBy(() -> placementService.placeOrder(
+                "uid-1",
+                new PlaceOrderRequest(5L, null, null, null, PaymentMethod.COD, null, "SNIDEL200"),
+                null))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(orderRepository).saveAndFlush(any(Order.class));
     }
 }

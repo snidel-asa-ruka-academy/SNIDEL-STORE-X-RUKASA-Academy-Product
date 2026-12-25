@@ -1,5 +1,7 @@
 package com.snidel.store.voucher.service;
 
+import com.snidel.store.order.domain.OrderStatus;
+import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
@@ -12,7 +14,9 @@ import com.snidel.store.voucher.dto.response.ActiveVoucherResponse;
 import com.snidel.store.voucher.dto.response.VoucherPreviewResponse;
 import com.snidel.store.voucher.dto.response.VoucherResponse;
 import com.snidel.store.voucher.entity.Voucher;
+import com.snidel.store.voucher.entity.VoucherUsage;
 import com.snidel.store.voucher.repository.VoucherRepository;
+import com.snidel.store.voucher.repository.VoucherUsageRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,12 +48,18 @@ class VoucherServiceTest {
     @Mock
     private VoucherRepository voucherRepository;
 
+    @Mock
+    private VoucherUsageRepository voucherUsageRepository;
+
+    @Mock
+    private OrderRepository orderRepository;
+
     private VoucherService service;
 
     @BeforeEach
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new VoucherService(voucherRepository, clock);
+        service = new VoucherService(voucherRepository, voucherUsageRepository, orderRepository, clock);
     }
 
     private static Voucher percentVoucher() {
@@ -451,7 +461,7 @@ class VoucherServiceTest {
         return new UpsertVoucherRequest(
                 code, "Giảm 15%", "Mô tả", DiscountType.PERCENT,
                 new BigDecimal("15"), new BigDecimal("400000"), new BigDecimal("500000"),
-                100, null, null, true);
+                100, null, null, null, null, true);
     }
 
     @Test
@@ -486,7 +496,7 @@ class VoucherServiceTest {
     void create_percentAbove100_throwsBadRequest() {
         UpsertVoucherRequest invalid = new UpsertVoucherRequest(
                 "BAD", "Bad", null, DiscountType.PERCENT,
-                new BigDecimal("150"), null, BigDecimal.ZERO, null, null, null, true);
+                new BigDecimal("150"), null, BigDecimal.ZERO, null, null, null, null, null, true);
 
         assertThatThrownBy(() -> service.create(invalid))
                 .isInstanceOf(BadRequestException.class);
@@ -498,7 +508,7 @@ class VoucherServiceTest {
     void create_fixedWithMaxDiscount_throwsBadRequest() {
         UpsertVoucherRequest invalid = new UpsertVoucherRequest(
                 "BAD", "Bad", null, DiscountType.FIXED,
-                new BigDecimal("100000"), new BigDecimal("50000"), BigDecimal.ZERO, null, null, null, true);
+                new BigDecimal("100000"), new BigDecimal("50000"), BigDecimal.ZERO, null, null, null, null, null, true);
 
         assertThatThrownBy(() -> service.create(invalid))
                 .isInstanceOf(BadRequestException.class);
@@ -508,7 +518,7 @@ class VoucherServiceTest {
     void create_freeshipWithNonZeroValue_throwsBadRequest() {
         UpsertVoucherRequest invalid = new UpsertVoucherRequest(
                 "BAD", "Bad", null, DiscountType.FREESHIP,
-                new BigDecimal("10000"), null, BigDecimal.ZERO, null, null, null, true);
+                new BigDecimal("10000"), null, BigDecimal.ZERO, null, null, null, null, null, true);
 
         assertThatThrownBy(() -> service.create(invalid))
                 .isInstanceOf(BadRequestException.class);
@@ -518,7 +528,7 @@ class VoucherServiceTest {
     void create_expiresBeforeStarts_throwsBadRequest() {
         UpsertVoucherRequest invalid = new UpsertVoucherRequest(
                 "BAD", "Bad", null, DiscountType.FIXED,
-                new BigDecimal("100000"), null, BigDecimal.ZERO, null,
+                new BigDecimal("100000"), null, BigDecimal.ZERO, null, null, null,
                 NOW.plusSeconds(60), NOW, true);
 
         assertThatThrownBy(() -> service.create(invalid))
@@ -580,5 +590,152 @@ class VoucherServiceTest {
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).remainingUses()).isEqualTo(6);
+    }
+
+    @Test
+    void create_mapsPerUserLimitAndFirstOrderOnly() {
+        when(voucherRepository.existsByCode("SUMMER15")).thenReturn(false);
+        when(voucherRepository.save(any(Voucher.class))).thenAnswer(inv -> inv.getArgument(0));
+        UpsertVoucherRequest request = new UpsertVoucherRequest(
+                "summer15", "Giảm 15%", "Mô tả", DiscountType.PERCENT,
+                new BigDecimal("15"), new BigDecimal("400000"), new BigDecimal("500000"),
+                100, 1, true, null, null, true);
+
+        VoucherResponse res = service.create(request);
+
+        assertThat(res.perUserLimit()).isEqualTo(1);
+        assertThat(res.firstOrderOnly()).isTrue();
+        verify(voucherRepository).save(any(Voucher.class));
+    }
+
+    // ------------------------------------------------------------------
+    // Anti-abuse: per-user limit & first-order-only
+    // ------------------------------------------------------------------
+
+    @Test
+    void applyAndConsume_perUserLimitReached_throws409() {
+        Voucher v = percentVoucher();
+        v.setPerUserLimit(1);
+        v.setFirstOrderOnly(true);
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(voucherUsageRepository.countByVoucherIdAndUserId(1L, 7L)).thenReturn(1L);
+
+        assertThatThrownBy(() -> service.applyAndConsumeForOrder(
+                "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, 7L, null))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("VOUCHER_USER_LIMIT_REACHED"));
+
+        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+    }
+
+    @Test
+    void applyAndConsume_perUserLimitReachedForGuest_throws409() {
+        Voucher v = percentVoucher();
+        v.setPerUserLimit(2);
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(voucherUsageRepository.countByVoucherIdAndGuestEmail(1L, "guest@snidel.vn")).thenReturn(2L);
+
+        assertThatThrownBy(() -> service.applyAndConsumeForOrder(
+                "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, null, " Guest@Snidel.VN "))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("hết số lượt");
+
+        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+    }
+
+    @Test
+    void applyAndConsume_perUserLimitUnderCount_passes() {
+        Voucher v = percentVoucher();
+        v.setPerUserLimit(3);
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(voucherUsageRepository.countByVoucherIdAndUserId(1L, 7L)).thenReturn(2L);
+        when(voucherRepository.incrementUsedCountIfAvailable("WELCOME10", NOW)).thenReturn(1);
+
+        AppliedVoucher applied = service.applyAndConsumeForOrder(
+                "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, 7L, null);
+
+        assertThat(applied.code()).isEqualTo("WELCOME10");
+    }
+
+    @Test
+    void applyAndConsume_firstOrderOnly_userHasPriorOrder_throws400() {
+        Voucher v = percentVoucher();
+        v.setFirstOrderOnly(true);
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(orderRepository.existsByUserIdAndStatusNotIn(eq(7L), any())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.applyAndConsumeForOrder(
+                "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, 7L, null))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        ex -> assertThat(ex.getCode()).isEqualTo("VOUCHER_FIRST_ORDER_ONLY"));
+
+        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+    }
+
+    @Test
+    void applyAndConsume_firstOrderOnly_guestHasPriorOrder_throws400() {
+        Voucher v = percentVoucher();
+        v.setFirstOrderOnly(true);
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(orderRepository.existsByGuestEmailAndStatusNotIn(eq("guest@snidel.vn"), any())).thenReturn(true);
+
+        assertThatThrownBy(() -> service.applyAndConsumeForOrder(
+                "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, null, "Guest@Snidel.VN "))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("đơn hàng đầu tiên");
+    }
+
+    @Test
+    void applyAndConsume_firstOrderOnly_noPriorOrders_succeeds() {
+        Voucher v = percentVoucher();
+        v.setFirstOrderOnly(true);
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(orderRepository.existsByUserIdAndStatusNotIn(eq(7L), any())).thenReturn(false);
+        when(voucherRepository.incrementUsedCountIfAvailable("WELCOME10", NOW)).thenReturn(1);
+
+        AppliedVoucher applied = service.applyAndConsumeForOrder(
+                "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, 7L, null);
+
+        assertThat(applied.code()).isEqualTo("WELCOME10");
+    }
+
+    @Test
+    void recordVoucherUsage_savesLedgerRow() {
+        Voucher v = percentVoucher();
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(voucherUsageRepository.existsByVoucherIdAndOrderId(1L, 99L)).thenReturn(false);
+
+        service.recordVoucherUsage("welcome10", 99L, 7L, null);
+
+        ArgumentCaptor<VoucherUsage> captor = ArgumentCaptor.forClass(VoucherUsage.class);
+        verify(voucherUsageRepository).save(captor.capture());
+        assertThat(captor.getValue().getVoucher()).isSameAs(v);
+        assertThat(captor.getValue().getOrderId()).isEqualTo(99L);
+        assertThat(captor.getValue().getUserId()).isEqualTo(7L);
+    }
+
+    @Test
+    void recordVoucherUsage_duplicateOrder_isSkipped() {
+        Voucher v = percentVoucher();
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(voucherUsageRepository.existsByVoucherIdAndOrderId(1L, 99L)).thenReturn(true);
+
+        service.recordVoucherUsage("WELCOME10", 99L, 7L, null);
+
+        verify(voucherUsageRepository, never()).save(any(VoucherUsage.class));
+    }
+
+    @Test
+    void recordVoucherUsage_guestEmailNormalized() {
+        Voucher v = percentVoucher();
+        when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
+        when(voucherUsageRepository.existsByVoucherIdAndOrderId(1L, 99L)).thenReturn(false);
+
+        service.recordVoucherUsage("WELCOME10", 99L, null, "  Guest@Snidel.VN ");
+
+        ArgumentCaptor<VoucherUsage> captor = ArgumentCaptor.forClass(VoucherUsage.class);
+        verify(voucherUsageRepository).save(captor.capture());
+        assertThat(captor.getValue().getGuestEmail()).isEqualTo("guest@snidel.vn");
+        assertThat(captor.getValue().getUserId()).isNull();
     }
 }

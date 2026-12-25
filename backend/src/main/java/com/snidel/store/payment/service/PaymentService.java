@@ -212,11 +212,20 @@ public class PaymentService implements PaymentApi {
             throw new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.");
         }
 
+        return resolvePaymentStatus(row);
+    }
+
+    @Override
+    public PaymentStatusResponse getGuestPaymentStatus(String orderCode) {
+        return resolvePaymentStatus(loadOrderPaymentRow(orderCode));
+    }
+
+    private PaymentStatusResponse resolvePaymentStatus(OrderPaymentRow row) {
         if (row.paymentMethod() == PaymentMethod.SEPAY
                 && row.paymentStatus() == PaymentStatus.UNPAID
                 && sePayOrderStatusClient != null) {
             reconcileWithSePay(row.orderCode());
-            row = loadOrderPaymentRow(orderCode);
+            row = loadOrderPaymentRow(row.orderCode());
         }
 
         Instant paidAt = paymentTransactionRepository

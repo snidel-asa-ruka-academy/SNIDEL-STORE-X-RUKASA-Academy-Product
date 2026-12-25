@@ -3,6 +3,7 @@ package com.snidel.store.catalog.service;
 import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.domain.EditLabel;
 import com.snidel.store.catalog.dto.request.AddProductImageRequest;
+import com.snidel.store.catalog.dto.request.UpdateProductImageRequest;
 import com.snidel.store.catalog.dto.request.UpsertVariantRequest;
 import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
@@ -55,6 +56,8 @@ class CatalogServiceTest {
     private ProductVariantRepository variantRepository;
     @Mock
     private ProductImageRepository imageRepository;
+    @Mock
+    private StockMovementService stockMovementService;
 
     @Spy
     private Clock clock = Clock.fixed(Instant.parse("2026-12-21T00:00:00Z"), ZoneOffset.UTC);
@@ -277,5 +280,102 @@ class CatalogServiceTest {
         ));
 
         verify(imageRepository).clearPrimaryForProduct(1L);
+    }
+
+    @Test
+    void updateVariant_whenStockChanges_recordsAdminAdjustmentMovement() {
+        Product product = Product.builder()
+                .categoryId(1L).name("Item").slug("item").basePrice(BigDecimal.TEN).status(CatalogStatus.ACTIVE)
+                .build();
+        product.setId(1L);
+        ProductVariant variant = ProductVariant.builder()
+                .productId(1L).sku("SKU-1").colorName("Ivory").size("S")
+                .price(BigDecimal.TEN).stock(5).status(CatalogStatus.ACTIVE)
+                .build();
+        variant.setId(10L);
+
+        when(variantRepository.findById(10L)).thenReturn(Optional.of(variant));
+        when(productRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(product));
+        when(variantRepository.existsBySkuAndIdNot("SKU-1", 10L)).thenReturn(false);
+        when(variantRepository.existsByProductIdAndColorNameAndSizeAndIdNot(1L, "Ivory", "S", 10L)).thenReturn(false);
+        when(variantRepository.save(any(ProductVariant.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(variantRepository.findMinActivePrice(1L, CatalogStatus.ACTIVE)).thenReturn(Optional.empty());
+
+        catalogService.updateVariant(10L, new UpsertVariantRequest(
+                "SKU-1", "Ivory", "#FAF7F2", "S",
+                BigDecimal.TEN, null, 8, CatalogStatus.ACTIVE
+        ));
+
+        verify(stockMovementService).recordAdminAdjustment(10L, 5, 8);
+    }
+
+    @Test
+    void updateVariant_whenStockUnchanged_doesNotRecordMovement() {
+        Product product = Product.builder()
+                .categoryId(1L).name("Item").slug("item").basePrice(BigDecimal.TEN).status(CatalogStatus.ACTIVE)
+                .build();
+        product.setId(1L);
+        ProductVariant variant = ProductVariant.builder()
+                .productId(1L).sku("SKU-1").colorName("Ivory").size("S")
+                .price(BigDecimal.TEN).stock(5).status(CatalogStatus.ACTIVE)
+                .build();
+        variant.setId(10L);
+
+        when(variantRepository.findById(10L)).thenReturn(Optional.of(variant));
+        when(productRepository.findByIdAndDeletedAtIsNull(1L)).thenReturn(Optional.of(product));
+        when(variantRepository.existsBySkuAndIdNot("SKU-1", 10L)).thenReturn(false);
+        when(variantRepository.existsByProductIdAndColorNameAndSizeAndIdNot(1L, "Ivory", "S", 10L)).thenReturn(false);
+        when(variantRepository.save(any(ProductVariant.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(variantRepository.findMinActivePrice(1L, CatalogStatus.ACTIVE)).thenReturn(Optional.empty());
+
+        catalogService.updateVariant(10L, new UpsertVariantRequest(
+                "SKU-1", "Ivory", "#FAF7F2", "S",
+                BigDecimal.TEN, null, 5, CatalogStatus.ACTIVE
+        ));
+
+        verifyNoInteractions(stockMovementService);
+    }
+
+    @Test
+    void updateProductImage_whenPrimaryTrue_clearsSiblingsAndSetsPrimary() {
+        ProductImage image = ProductImage.builder()
+                .productId(1L).colorName("Ivory").imageUrl("https://cdn/1.jpg").altText("Old")
+                .isPrimary(false).displayOrder(2)
+                .build();
+        image.setId(20L);
+        when(imageRepository.findByIdAndProductId(20L, 1L)).thenReturn(Optional.of(image));
+        when(imageRepository.save(any(ProductImage.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        catalogService.updateProductImage(1L, 20L, new UpdateProductImageRequest(
+                "Beige", "New alt", 5, true
+        ));
+
+        verify(imageRepository).clearPrimaryForProduct(1L);
+        verify(imageRepository).save(image);
+        assertThat(image.isPrimary()).isTrue();
+        assertThat(image.getColorName()).isEqualTo("Beige");
+        assertThat(image.getAltText()).isEqualTo("New alt");
+        assertThat(image.getDisplayOrder()).isEqualTo(5);
+    }
+
+    @Test
+    void updateProductImage_whenImageNotInProduct_throwsNotFound() {
+        when(imageRepository.findByIdAndProductId(99L, 1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> catalogService.updateProductImage(
+                1L, 99L, new UpdateProductImageRequest(null, null, null, true)
+        )).isInstanceOf(NotFoundException.class);
+
+        verify(imageRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @Test
+    void deleteProductImage_whenImageNotInProduct_throwsNotFound() {
+        when(imageRepository.findByIdAndProductId(99L, 1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> catalogService.deleteProductImage(1L, 99L))
+                .isInstanceOf(NotFoundException.class);
+
+        verify(imageRepository, org.mockito.Mockito.never()).delete(any());
     }
 }

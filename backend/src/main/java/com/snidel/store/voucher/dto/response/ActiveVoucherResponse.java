@@ -14,6 +14,8 @@ public record ActiveVoucherResponse(
         BigDecimal discountValue,
         BigDecimal maxDiscount,
         BigDecimal minOrderAmount,
+        Integer perUserLimit,
+        boolean firstOrderOnly,
         Instant startsAt,
         Instant expiresAt,
         boolean eligible,

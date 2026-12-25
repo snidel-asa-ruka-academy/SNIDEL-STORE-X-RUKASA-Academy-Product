@@ -8,8 +8,11 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface ProductImageRepository extends JpaRepository<ProductImage, Long> {
+
+    Optional<ProductImage> findByIdAndProductId(Long id, Long productId);
 
     List<ProductImage> findByProductIdOrderByDisplayOrderAscIdAsc(Long productId);
 

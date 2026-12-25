@@ -1,6 +1,10 @@
 package com.snidel.store.admin.controller;
 
 import com.snidel.store.catalog.api.CatalogApi;
+import com.snidel.store.catalog.dto.request.UpdateProductImageRequest;
+import com.snidel.store.catalog.dto.response.ProductImageResponse;
+import com.snidel.store.catalog.dto.response.StockMovementResponse;
+import com.snidel.store.catalog.domain.StockMovementReason;
 import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.identity.controller.StaffAuthController;
 import com.snidel.store.identity.domain.UserRole;
@@ -16,6 +20,7 @@ import com.snidel.store.shared.dto.PageResponse;
 import com.snidel.store.shared.exception.AccountLockedException;
 import com.snidel.store.shared.exception.ForbiddenException;
 import com.snidel.store.shared.exception.GlobalExceptionHandler;
+import com.snidel.store.shared.exception.NotFoundException;
 import com.snidel.store.shared.exception.UnauthorizedException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,12 +39,14 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -331,5 +338,66 @@ class AdminControllersTest {
                 .andExpect(jsonPath("$.field").value("password"));
 
         verifyNoInteractions(identityApi);
+    }
+
+    @Test
+    void updateProductImage_primarySwitch_returnsUpdatedImage() throws Exception {
+        when(catalogApi.updateProductImage(eq(10L), eq(20L), any(UpdateProductImageRequest.class)))
+                .thenReturn(new ProductImageResponse(20L, "Beige", "https://cdn/1.jpg", "New alt", true, 5));
+
+        mockMvc.perform(patch("/api/v1/admin/products/10/images/20")
+                        .with(jwt().jwt(j -> j.subject("uid-staff")).authorities(new SimpleGrantedAuthority("ROLE_STAFF")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "isPrimary": true,
+                                  "altText": "New alt"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(20))
+                .andExpect(jsonPath("$.isPrimary").value(true))
+                .andExpect(jsonPath("$.altText").value("New alt"));
+
+        verify(catalogApi).updateProductImage(eq(10L), eq(20L), any(UpdateProductImageRequest.class));
+    }
+
+    @Test
+    void deleteProductImage_existing_returns204() throws Exception {
+        mockMvc.perform(delete("/api/v1/admin/products/10/images/20")
+                        .with(jwt().jwt(j -> j.subject("uid-staff")).authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                .andExpect(status().isNoContent());
+
+        verify(catalogApi).deleteProductImage(10L, 20L);
+    }
+
+    @Test
+    void deleteProductImage_notBelongingToProduct_returns404() throws Exception {
+        doThrow(new NotFoundException("IMAGE_NOT_FOUND", "Không tìm thấy hình ảnh của sản phẩm."))
+                .when(catalogApi).deleteProductImage(10L, 99L);
+
+        mockMvc.perform(delete("/api/v1/admin/products/10/images/99")
+                        .with(jwt().jwt(j -> j.subject("uid-staff")).authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("IMAGE_NOT_FOUND"));
+    }
+
+    @Test
+    void listVariantStockMovements_returnsNewestMovements() throws Exception {
+        when(catalogApi.listVariantStockMovements(10L)).thenReturn(List.of(
+                new StockMovementResponse(
+                        1L, 10L, 3, 5, 8, StockMovementReason.ADMIN_ADJUSTMENT,
+                        null, "ADMIN", null, null, Instant.parse("2026-12-25T00:00:00Z")
+                )
+        ));
+
+        mockMvc.perform(get("/api/v1/admin/variants/10/stock-movements")
+                        .with(jwt().jwt(j -> j.subject("uid-staff")).authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].variantId").value(10))
+                .andExpect(jsonPath("$[0].delta").value(3))
+                .andExpect(jsonPath("$[0].reasonType").value("ADMIN_ADJUSTMENT"));
+
+        verify(catalogApi).listVariantStockMovements(10L);
     }
 }

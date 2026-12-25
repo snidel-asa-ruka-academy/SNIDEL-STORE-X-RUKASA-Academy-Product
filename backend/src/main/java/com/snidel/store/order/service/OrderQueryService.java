@@ -11,7 +11,9 @@ import com.snidel.store.order.dto.response.TopSellingProductResponse;
 import com.snidel.store.order.entity.Order;
 import com.snidel.store.order.repository.OrderItemRepository;
 import com.snidel.store.order.repository.OrderRepository;
+import com.snidel.store.payment.api.PaymentApi;
 import com.snidel.store.payment.api.PaymentStatus;
+import com.snidel.store.payment.dto.response.PaymentStatusResponse;
 import com.snidel.store.shared.dto.PageResponse;
 import com.snidel.store.shared.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -35,11 +37,22 @@ public class OrderQueryService {
     private final OrderItemRepository orderItemRepository;
     private final OrderSupport orderSupport;
     private final IdentityApi identityApi;
+    private final PaymentApi paymentApi;
 
     @Transactional(readOnly = true)
     public OrderDetailResponse lookupGuestOrder(GuestOrderLookupRequest request) {
-        String code = request.orderCode().trim();
-        String contact = request.contact().trim();
+        Order order = requireGuestOrder(request.orderCode(), request.contact());
+        return orderSupport.buildOrderDetail(order);
+    }
+
+    public PaymentStatusResponse getGuestPaymentStatus(GuestOrderLookupRequest request) {
+        Order order = requireGuestOrder(request.orderCode(), request.contact());
+        return paymentApi.getGuestPaymentStatus(order.getOrderCode());
+    }
+
+    private Order requireGuestOrder(String orderCode, String rawContact) {
+        String code = orderCode.trim();
+        String contact = rawContact.trim();
 
         Order order = orderRepository.findByOrderCode(code)
                 .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng khớp với thông tin tra cứu."));
@@ -52,7 +65,7 @@ public class OrderQueryService {
         if (!matchesEmail && !matchesPhone) {
             throw new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng khớp với thông tin tra cứu.");
         }
-        return orderSupport.buildOrderDetail(order);
+        return order;
     }
 
     @Transactional(readOnly = true)

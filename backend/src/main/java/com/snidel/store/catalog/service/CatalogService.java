@@ -5,6 +5,7 @@ import com.snidel.store.catalog.api.VariantSnapshot;
 import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.domain.EditLabel;
 import com.snidel.store.catalog.dto.request.AddProductImageRequest;
+import com.snidel.store.catalog.dto.request.UpdateProductImageRequest;
 import com.snidel.store.catalog.dto.request.UpsertCategoryRequest;
 import com.snidel.store.catalog.dto.request.UpsertProductRequest;
 import com.snidel.store.catalog.dto.request.UpsertVariantRequest;
@@ -13,6 +14,7 @@ import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductImageResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
+import com.snidel.store.catalog.dto.response.StockMovementResponse;
 import com.snidel.store.catalog.entity.Category;
 import com.snidel.store.catalog.entity.Product;
 import com.snidel.store.catalog.entity.ProductImage;
@@ -64,6 +66,7 @@ public class CatalogService implements CatalogApi {
     private final ProductRepository productRepository;
     private final ProductVariantRepository variantRepository;
     private final ProductImageRepository imageRepository;
+    private final StockMovementService stockMovementService;
     private final Clock clock;
     private final ObjectProvider<RestockSubscriptionService> restockSubscriptionServiceProvider;
 
@@ -430,6 +433,9 @@ public class CatalogService implements CatalogApi {
 
         ProductVariant saved = variantRepository.save(variant);
         syncProductBasePrice(product);
+        if (previousStock != saved.getStock()) {
+            stockMovementService.recordAdminAdjustment(saved.getId(), previousStock, saved.getStock());
+        }
         if (previousStock == 0 && saved.getStock() > 0) {
             notifyRestockAfterCommit(saved.getId());
         }
@@ -457,6 +463,45 @@ public class CatalogService implements CatalogApi {
                 .build();
 
         return ProductImageResponse.from(imageRepository.save(image));
+    }
+
+    @Override
+    @Transactional
+    public ProductImageResponse updateProductImage(Long productId, Long imageId, UpdateProductImageRequest request) {
+        ProductImage image = imageRepository.findByIdAndProductId(imageId, productId)
+                .orElseThrow(() -> new NotFoundException("IMAGE_NOT_FOUND", "Không tìm thấy hình ảnh của sản phẩm."));
+
+        if (request.colorName() != null) {
+            image.setColorName(normalizeBlank(request.colorName()));
+        }
+        if (request.altText() != null) {
+            image.setAltText(normalizeBlank(request.altText()));
+        }
+        if (request.displayOrder() != null) {
+            image.setDisplayOrder(request.displayOrder());
+        }
+        if (Boolean.TRUE.equals(request.isPrimary())) {
+            imageRepository.clearPrimaryForProduct(productId);
+            image.setPrimary(true);
+        } else if (Boolean.FALSE.equals(request.isPrimary())) {
+            image.setPrimary(false);
+        }
+
+        return ProductImageResponse.from(imageRepository.save(image));
+    }
+
+    @Override
+    @Transactional
+    public void deleteProductImage(Long productId, Long imageId) {
+        ProductImage image = imageRepository.findByIdAndProductId(imageId, productId)
+                .orElseThrow(() -> new NotFoundException("IMAGE_NOT_FOUND", "Không tìm thấy hình ảnh của sản phẩm."));
+        imageRepository.delete(image);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<StockMovementResponse> listVariantStockMovements(Long variantId) {
+        return stockMovementService.listRecentByVariant(variantId);
     }
 
     private PageResponse<ProductSummaryResponse> hydrateProductSummaries(Page<ProductListRow> pageData) {
