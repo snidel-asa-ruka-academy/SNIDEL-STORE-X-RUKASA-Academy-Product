@@ -71,7 +71,7 @@ class MySqlOrderFlowIntegrationTest {
                                 + "WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'")
                 .query(Long.class)
                 .single();
-        assertThat(tables).isEqualTo(50L);
+        assertThat(tables).isEqualTo(51L);
     }
 
     @Test

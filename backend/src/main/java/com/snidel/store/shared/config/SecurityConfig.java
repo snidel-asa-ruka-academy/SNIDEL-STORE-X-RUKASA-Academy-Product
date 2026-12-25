@@ -171,11 +171,15 @@ public class SecurityConfig {
                                 "/api/v1/voice/chat-tts",
                                 "/api/v1/voice/image-stylist",
                                 "/api/v1/voice/actions/*",
-                                "/api/v1/try-on"
+                                "/api/v1/try-on",
+                                "/api/v1/mcp"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "CSKH", "MERCHANDISER", "ADMIN")
+                        .requestMatchers("/api/v1/staff/auth/mfa/**").hasAnyRole("STAFF", "CSKH", "MERCHANDISER", "ADMIN")
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/audit-logs/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/outbox/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/observability/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/customers/*/store-credit/adjust").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/insights/**").hasAnyRole("ADMIN", "MERCHANDISER")
                         .requestMatchers("/api/v1/admin/lookbooks/**").hasAnyRole("ADMIN", "MERCHANDISER")

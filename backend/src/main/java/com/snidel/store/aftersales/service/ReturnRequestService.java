@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
@@ -248,7 +249,9 @@ public class ReturnRequestService {
         BigDecimal refundAmount = request.refundAmount();
         if (refundAmount == null || refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
             OrderItem item = resolveOrderItem(returnRequest);
-            refundAmount = item != null ? item.getLineTotal() : order.getTotalAmount();
+            refundAmount = item != null
+                    ? calculateProratedRefundAmount(order, item)
+                    : nonNegativeAmount(order.getTotalAmount());
         }
         if (refundAmount == null || refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
             return;
@@ -260,9 +263,44 @@ public class ReturnRequestService {
                 StoreCreditTransaction.TYPE_RETURN_REFUND,
                 refCode,
                 null,
-                "Hoàn tiền đổi/trả đơn " + order.getOrderCode() + " vào ví Store Credit."
+                "Hoàn tiền đổi/trả đơn " + order.getOrderCode() + " (" + refundAmount.toPlainString() + "₫) vào ví Store Credit."
         );
         returnRequest.setAdminNote(appendRefundReference(returnRequest.getAdminNote(), "STORE_CREDIT " + refCode));
+    }
+
+    /**
+     * Prorates any order-level voucher discount across a single returned line item so partial
+     * returns never refund more than the customer actually paid for that item.
+     */
+    static BigDecimal calculateProratedRefundAmount(Order order, OrderItem item) {
+        BigDecimal lineTotal = nonNegativeAmount(item.getLineTotal());
+        BigDecimal subtotal = nonNegativeAmount(order.getSubtotal());
+        BigDecimal storeCreditUsed = nonNegativeAmount(order.getStoreCreditUsed());
+        BigDecimal voucherDiscount = nonNegativeAmount(order.getDiscountAmount())
+                .subtract(storeCreditUsed)
+                .max(BigDecimal.ZERO);
+
+        BigDecimal proratedDiscount = BigDecimal.ZERO;
+        if (voucherDiscount.compareTo(BigDecimal.ZERO) > 0 && subtotal.compareTo(BigDecimal.ZERO) > 0) {
+            proratedDiscount = voucherDiscount
+                    .multiply(lineTotal)
+                    .divide(subtotal, 0, RoundingMode.HALF_UP)
+                    .min(lineTotal);
+        }
+        BigDecimal netItemRefund = lineTotal.subtract(proratedDiscount).max(BigDecimal.ZERO);
+
+        BigDecimal orderNetPaid = nonNegativeAmount(order.getTotalAmount())
+                .add(storeCreditUsed)
+                .subtract(nonNegativeAmount(order.getShippingFee()))
+                .max(BigDecimal.ZERO);
+        if (orderNetPaid.compareTo(BigDecimal.ZERO) > 0) {
+            netItemRefund = netItemRefund.min(orderNetPaid);
+        }
+        return netItemRefund;
+    }
+
+    private static BigDecimal nonNegativeAmount(BigDecimal amount) {
+        return amount == null || amount.compareTo(BigDecimal.ZERO) < 0 ? BigDecimal.ZERO : amount;
     }
 
     private void completeRestock(ReturnRequest returnRequest, UpdateReturnStatusRequest request) {

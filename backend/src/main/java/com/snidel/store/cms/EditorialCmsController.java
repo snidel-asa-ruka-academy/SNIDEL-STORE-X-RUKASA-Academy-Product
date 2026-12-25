@@ -1,6 +1,7 @@
 package com.snidel.store.cms;
 
 import com.snidel.store.audit.service.AuditLogService;
+import com.snidel.store.shared.cache.BoundedTtlCache;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -33,23 +34,28 @@ public class EditorialCmsController {
 
     private final JdbcClient jdbcClient;
     private final ObjectProvider<AuditLogService> auditLogProvider;
+    private final BoundedTtlCache<List<CmsBlockView>> publicBlocksCache = new BoundedTtlCache<>(32, 60_000L);
 
     @GetMapping("/api/v1/cms/blocks")
     public ResponseEntity<List<CmsBlockView>> getPublicBlocks(@RequestParam(required = false) String keys) {
-        List<CmsBlockView> blocks;
-        if (keys == null || keys.isBlank()) {
-            blocks = jdbcClient.sql("""
-                    SELECT block_key, title, payload_json, active, updated_at
-                    FROM editorial_blocks WHERE active = 1 ORDER BY id ASC
-                    """).query(EditorialCmsController::mapRow).list();
-        } else {
+        String cacheKey = (keys == null || keys.isBlank()) ? "__ALL__" : keys.trim().toUpperCase();
+        List<CmsBlockView> blocks = publicBlocksCache.getOrLoad(cacheKey, () -> {
+            if (keys == null || keys.isBlank()) {
+                return jdbcClient.sql("""
+                        SELECT block_key, title, payload_json, active, updated_at
+                        FROM editorial_blocks WHERE active = 1 ORDER BY id ASC
+                        """).query(EditorialCmsController::mapRow).list();
+            }
             List<String> keyList = Arrays.stream(keys.split(","))
                     .map(String::trim).filter(s -> !s.isEmpty()).toList();
-            blocks = jdbcClient.sql("""
+            if (keyList.isEmpty()) {
+                return List.of();
+            }
+            return jdbcClient.sql("""
                     SELECT block_key, title, payload_json, active, updated_at
                     FROM editorial_blocks WHERE active = 1 AND block_key IN (:keys) ORDER BY id ASC
                     """).param("keys", keyList).query(EditorialCmsController::mapRow).list();
-        }
+        });
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(60, TimeUnit.SECONDS).cachePublic())
                 .body(blocks);
@@ -94,6 +100,7 @@ public class EditorialCmsController {
         if (updated == 0) {
             throw new NotFoundException("CMS_BLOCK_NOT_FOUND", "Không tìm thấy block CMS: " + key);
         }
+        publicBlocksCache.evictAll();
         AuditLogService audit = auditLogProvider.getIfAvailable();
         if (audit != null && jwt != null) {
             audit.record(jwt.getSubject(), "CMS_UPDATE", "CMS_BLOCK", key.trim().toUpperCase(),

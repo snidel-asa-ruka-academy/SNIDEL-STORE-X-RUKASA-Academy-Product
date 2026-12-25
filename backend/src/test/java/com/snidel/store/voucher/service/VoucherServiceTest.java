@@ -326,7 +326,7 @@ class VoucherServiceTest {
     @Test
     void applyAndConsume_percent_success_incrementsAtomically() {
         when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(percentVoucher()));
-        when(voucherRepository.incrementUsedCountIfAvailable("WELCOME10", NOW)).thenReturn(1);
+        when(voucherRepository.consumeWithBudgetIfAvailable(eq("WELCOME10"), any(BigDecimal.class), eq(NOW))).thenReturn(1);
 
         AppliedVoucher applied = service.applyAndConsumeForOrder(
                 " welcome10 ", new BigDecimal("5000000"), BigDecimal.ZERO);
@@ -335,13 +335,13 @@ class VoucherServiceTest {
         assertThat(applied.discountType()).isEqualTo(DiscountType.PERCENT);
         assertThat(applied.discountAmount()).isEqualByComparingTo("300000");
         assertThat(applied.shippingDiscount()).isEqualByComparingTo("0");
-        verify(voucherRepository).incrementUsedCountIfAvailable("WELCOME10", NOW);
+        verify(voucherRepository).consumeWithBudgetIfAvailable(eq("WELCOME10"), any(BigDecimal.class), eq(NOW));
     }
 
     @Test
     void applyAndConsume_fixed_success() {
         when(voucherRepository.findByCode("SNIDEL200")).thenReturn(Optional.of(fixedVoucher()));
-        when(voucherRepository.incrementUsedCountIfAvailable("SNIDEL200", NOW)).thenReturn(1);
+        when(voucherRepository.consumeWithBudgetIfAvailable(eq("SNIDEL200"), any(BigDecimal.class), eq(NOW))).thenReturn(1);
 
         AppliedVoucher applied = service.applyAndConsumeForOrder(
                 "SNIDEL200", new BigDecimal("2500000"), BigDecimal.ZERO);
@@ -353,7 +353,7 @@ class VoucherServiceTest {
     @Test
     void applyAndConsume_freeship_success() {
         when(voucherRepository.findByCode("FREESHIP")).thenReturn(Optional.of(freeshipVoucher()));
-        when(voucherRepository.incrementUsedCountIfAvailable("FREESHIP", NOW)).thenReturn(1);
+        when(voucherRepository.consumeWithBudgetIfAvailable(eq("FREESHIP"), any(BigDecimal.class), eq(NOW))).thenReturn(1);
 
         AppliedVoucher applied = service.applyAndConsumeForOrder(
                 "FREESHIP", new BigDecimal("1500000"), new BigDecimal("30000"));
@@ -372,7 +372,7 @@ class VoucherServiceTest {
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("500.000");
 
-        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+        verify(voucherRepository, never()).consumeWithBudgetIfAvailable(anyString(), any(), any());
     }
 
     @Test
@@ -385,7 +385,7 @@ class VoucherServiceTest {
                 "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO))
                 .isInstanceOf(BadRequestException.class);
 
-        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+        verify(voucherRepository, never()).consumeWithBudgetIfAvailable(anyString(), any(), any());
     }
 
     @Test
@@ -398,7 +398,7 @@ class VoucherServiceTest {
                 "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO))
                 .isInstanceOf(BadRequestException.class);
 
-        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+        verify(voucherRepository, never()).consumeWithBudgetIfAvailable(anyString(), any(), any());
     }
 
     @Test
@@ -412,13 +412,13 @@ class VoucherServiceTest {
                 "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO))
                 .isInstanceOf(ConflictException.class);
 
-        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+        verify(voucherRepository, never()).consumeWithBudgetIfAvailable(anyString(), any(), any());
     }
 
     @Test
     void applyAndConsume_atomicIncrementFailure_throwsConflict() {
         when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(percentVoucher()));
-        when(voucherRepository.incrementUsedCountIfAvailable("WELCOME10", NOW)).thenReturn(0);
+        when(voucherRepository.consumeWithBudgetIfAvailable(eq("WELCOME10"), any(BigDecimal.class), eq(NOW))).thenReturn(0);
 
         assertThatThrownBy(() -> service.applyAndConsumeForOrder(
                 "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO))
@@ -625,7 +625,7 @@ class VoucherServiceTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo("VOUCHER_USER_LIMIT_REACHED"));
 
-        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+        verify(voucherRepository, never()).consumeWithBudgetIfAvailable(anyString(), any(), any());
     }
 
     @Test
@@ -640,7 +640,7 @@ class VoucherServiceTest {
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("hết số lượt");
 
-        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+        verify(voucherRepository, never()).consumeWithBudgetIfAvailable(anyString(), any(), any());
     }
 
     @Test
@@ -649,7 +649,7 @@ class VoucherServiceTest {
         v.setPerUserLimit(3);
         when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
         when(voucherUsageRepository.countByVoucherIdAndUserId(1L, 7L)).thenReturn(2L);
-        when(voucherRepository.incrementUsedCountIfAvailable("WELCOME10", NOW)).thenReturn(1);
+        when(voucherRepository.consumeWithBudgetIfAvailable(eq("WELCOME10"), any(BigDecimal.class), eq(NOW))).thenReturn(1);
 
         AppliedVoucher applied = service.applyAndConsumeForOrder(
                 "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, 7L, null);
@@ -669,7 +669,7 @@ class VoucherServiceTest {
                 .isInstanceOfSatisfying(BadRequestException.class,
                         ex -> assertThat(ex.getCode()).isEqualTo("VOUCHER_FIRST_ORDER_ONLY"));
 
-        verify(voucherRepository, never()).incrementUsedCountIfAvailable(anyString(), any());
+        verify(voucherRepository, never()).consumeWithBudgetIfAvailable(anyString(), any(), any());
     }
 
     @Test
@@ -691,7 +691,7 @@ class VoucherServiceTest {
         v.setFirstOrderOnly(true);
         when(voucherRepository.findByCode("WELCOME10")).thenReturn(Optional.of(v));
         when(orderRepository.existsByUserIdAndStatusNotIn(eq(7L), any())).thenReturn(false);
-        when(voucherRepository.incrementUsedCountIfAvailable("WELCOME10", NOW)).thenReturn(1);
+        when(voucherRepository.consumeWithBudgetIfAvailable(eq("WELCOME10"), any(BigDecimal.class), eq(NOW))).thenReturn(1);
 
         AppliedVoucher applied = service.applyAndConsumeForOrder(
                 "WELCOME10", new BigDecimal("1000000"), BigDecimal.ZERO, 7L, null);

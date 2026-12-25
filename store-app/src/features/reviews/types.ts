@@ -45,6 +45,26 @@ export interface ProductReviewsSummary {
   reviews: ProductReview[];
 }
 
+export interface ProductReviewAiSummaryAvailable {
+  available: true;
+  reviewCount: number;
+  prosSummary: string;
+  cautionSummary: string;
+  fitVerdict: string;
+  modelName: string;
+  generatedAt: string;
+}
+
+export interface ProductReviewAiSummaryUnavailable {
+  available: false;
+  publishedCount: number;
+  minRequired: number;
+}
+
+export type ProductReviewAiSummary =
+  | ProductReviewAiSummaryAvailable
+  | ProductReviewAiSummaryUnavailable;
+
 export interface ReviewEligibilityResponse {
   eligible: boolean;
   alreadyReviewed: boolean;

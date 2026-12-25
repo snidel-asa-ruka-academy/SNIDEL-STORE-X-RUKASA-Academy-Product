@@ -3,6 +3,7 @@ package com.snidel.store.promotion;
 import com.snidel.store.audit.service.AuditLogService;
 import com.snidel.store.catalog.api.CatalogApi;
 import com.snidel.store.catalog.api.VariantSnapshot;
+import com.snidel.store.shared.cache.BoundedTtlCache;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -40,11 +41,11 @@ public class PromotionController {
     private final CatalogApi catalogApi;
     private final ObjectProvider<AuditLogService> auditLogProvider;
     private final Clock clock;
+    private final BoundedTtlCache<List<PromotionRuleView>> activeRulesCache = new BoundedTtlCache<>(4, 60_000L);
 
     @GetMapping("/api/v1/promotions/active")
     public List<PromotionRuleView> listActive() {
-        Instant now = Instant.now(clock);
-        return loadRules(true, now);
+        return activeRulesCache.getOrLoad("active", () -> loadRules(true, Instant.now(clock)));
     }
 
     @PostMapping("/api/v1/promotions/evaluate")
@@ -147,6 +148,7 @@ public class PromotionController {
             audit.record(jwt.getSubject(), "PROMOTION_UPSERT", "PROMOTION", req.code().trim().toUpperCase(),
                     null, Map.of("name", req.name(), "ruleType", String.valueOf(req.ruleType())));
         }
+        activeRulesCache.evictAll();
         return loadRules(false, Instant.now(clock)).stream()
                 .filter(r -> r.code().equalsIgnoreCase(req.code().trim()))
                 .findFirst()
@@ -167,6 +169,7 @@ public class PromotionController {
         if (audit != null && jwt != null) {
             audit.record(jwt.getSubject(), "PROMOTION_STATUS_CHANGE", "PROMOTION", String.valueOf(id), null, Map.of("active", active));
         }
+        activeRulesCache.evictAll();
         return Map.of("id", id, "active", active);
     }
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  fetchProductReviewSummary,
   fetchSizeTwin,
   getProductReviews,
   getReviewEligibility,
@@ -10,6 +11,7 @@ import type { SubmitReviewPayload } from "./types";
 export const REVIEW_QUERY_KEYS = {
   all: (slug: string) => ["reviews", slug] as const,
   product: (slug: string) => ["reviews", slug, "product"] as const,
+  aiSummary: (slug: string) => ["reviews", slug, "ai-summary"] as const,
   eligibility: (slug: string) => ["reviews", slug, "eligibility"] as const,
   sizeTwin: (slug: string, heightCm: number, weightKg: number) =>
     ["reviews", slug, "size-twin", heightCm, weightKg] as const,
@@ -35,6 +37,15 @@ export function useProductReviewsQuery(slug: string) {
     queryFn: () => getProductReviews(slug),
     enabled: Boolean(slug),
     staleTime: 60_000,
+  });
+}
+
+export function useProductReviewSummaryQuery(slug: string) {
+  return useQuery({
+    queryKey: REVIEW_QUERY_KEYS.aiSummary(slug),
+    queryFn: () => fetchProductReviewSummary(slug),
+    enabled: Boolean(slug),
+    staleTime: 300_000,
   });
 }
 

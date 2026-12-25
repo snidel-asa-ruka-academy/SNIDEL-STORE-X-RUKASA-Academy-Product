@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/apiClient";
 import type {
   ProductReview,
+  ProductReviewAiSummary,
   ProductReviewsSummary,
   ReviewEligibilityResponse,
   SizeTwinResponse,
@@ -21,6 +22,15 @@ export function fetchSizeTwin(
 export function getProductReviews(slug: string): Promise<ProductReviewsSummary> {
   return apiClient.get<ProductReviewsSummary>(
     `/api/v1/products/${encodeURIComponent(slug)}/reviews`,
+    { skipAuth: true },
+  );
+}
+
+export function fetchProductReviewSummary(
+  slug: string,
+): Promise<ProductReviewAiSummary> {
+  return apiClient.get<ProductReviewAiSummary>(
+    `/api/v1/products/${encodeURIComponent(slug)}/reviews/summary`,
     { skipAuth: true },
   );
 }

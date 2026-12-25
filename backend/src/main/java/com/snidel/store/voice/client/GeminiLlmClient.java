@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -36,12 +37,25 @@ public class GeminiLlmClient {
     static final int MAX_OUTPUT_TOKENS = 320;
     static final int MAX_COPY_OUTPUT_TOKENS = 600;
     static final int MAX_STREAM_OUTPUT_TOKENS = 280;
+    static final int MAX_REVIEW_SUMMARY_OUTPUT_TOKENS = 600;
+    static final int MAX_PROS_SUMMARY_LENGTH = 400;
+    static final int MAX_CAUTION_SUMMARY_LENGTH = 400;
+    static final int MAX_FIT_VERDICT_LENGTH = 250;
+    static final int MAX_MODEL_NAME_LENGTH = 64;
 
     public record ProductCopyResult(
             String description,
             String stylingNote,
             String altText,
             String detectedMaterial
+    ) {
+    }
+
+    public record ReviewSummaryResult(
+            String prosSummary,
+            String cautionSummary,
+            String fitVerdict,
+            String modelName
     ) {
     }
 
@@ -287,6 +301,123 @@ public class GeminiLlmClient {
         }
         return parseProductCopyResult(executeForText(
                 buildProductCopyRequestBody(imageBytes, imageContentType, productName, editionCode)));
+    }
+
+    public Optional<ReviewSummaryResult> summarizeReviews(String productName, List<String> reviewLines) {
+        if (!isConfigured() || productName == null || productName.isBlank()
+                || reviewLines == null || reviewLines.isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> lines = reviewLines.stream()
+                .filter(line -> line != null && !line.isBlank())
+                .map(String::trim)
+                .toList();
+        if (lines.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            String responseBody = restClient.post()
+                    .uri(buildUrl())
+                    .header("x-goog-api-key", properties.llm().geminiApiKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(buildReviewSummaryRequestBody(productName.trim(), lines))
+                    .retrieve()
+                    .body(String.class);
+            String rawText = extractReplyText(responseBody);
+            return parseReviewSummaryResult(rawText);
+        } catch (RuntimeException ex) {
+            log.warn("Không tạo được tóm tắt đánh giá từ Gemini: {}", ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    Optional<ReviewSummaryResult> parseReviewSummaryResult(String rawText) {
+        if (rawText == null || rawText.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            JsonNode root = jsonMapper.readTree(rawText);
+            if (root == null || !root.isObject()) {
+                return Optional.empty();
+            }
+            String pros = truncate(textOrEmpty(root.get("prosSummary")), MAX_PROS_SUMMARY_LENGTH);
+            String caution = truncate(textOrEmpty(root.get("cautionSummary")), MAX_CAUTION_SUMMARY_LENGTH);
+            String fitVerdict = truncate(textOrEmpty(root.get("fitVerdict")), MAX_FIT_VERDICT_LENGTH);
+            if (pros.isEmpty() && caution.isEmpty() && fitVerdict.isEmpty()) {
+                return Optional.empty();
+            }
+            String model = truncate(modelName(), MAX_MODEL_NAME_LENGTH);
+            return Optional.of(new ReviewSummaryResult(pros, caution, fitVerdict, model));
+        } catch (RuntimeException ex) {
+            log.warn("Không đọc được JSON tóm tắt đánh giá từ Gemini: {}", ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private static String truncate(String value, int maxLength) {
+        if (value == null) {
+            return "";
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() <= maxLength) {
+            return trimmed;
+        }
+        return trimmed.substring(0, maxLength).trim();
+    }
+
+    Map<String, Object> buildReviewSummaryRequestBody(String productName, List<String> reviewLines) {
+        Map<String, Object> body = new LinkedHashMap<>();
+
+        Map<String, Object> systemText = new LinkedHashMap<>();
+        systemText.put("text", buildReviewSummarySystemPrompt());
+        Map<String, Object> systemInstruction = new LinkedHashMap<>();
+        systemInstruction.put("parts", List.of(systemText));
+        body.put("system_instruction", systemInstruction);
+
+        StringBuilder prompt = new StringBuilder("Tên sản phẩm: ").append(productName).append("\n");
+        prompt.append("Danh sách nhận xét thật của khách hàng:\n");
+        for (int i = 0; i < reviewLines.size(); i++) {
+            prompt.append(i + 1).append(". ").append(reviewLines.get(i)).append("\n");
+        }
+        body.put("contents", List.of(toContent("user", prompt.toString().trim())));
+
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("maxOutputTokens", MAX_REVIEW_SUMMARY_OUTPUT_TOKENS);
+        generationConfig.put("temperature", 0.2);
+        generationConfig.put("responseMimeType", "application/json");
+        generationConfig.put("responseSchema", buildReviewSummaryResponseSchema());
+        body.put("generationConfig", generationConfig);
+        return body;
+    }
+
+    static String buildReviewSummarySystemPrompt() {
+        return "Bạn là biên tập viên thời trang cho SNIDEL x ASA & RUKA Store. "
+                + "Hãy tóm tắt đánh giá khách hàng cho một sản phẩm bằng tiếng Việt có dấu, "
+                + "chỉ dựa trên đúng các nhận xét được cung cấp, tuyệt đối không bịa thêm thông tin hay suy đoán ngoài nội dung. "
+                + "Trả về JSON đúng schema gồm prosSummary, cautionSummary, fitVerdict. "
+                + "prosSummary: tóm tắt ngắn gọn các điểm được khen, tối đa 400 ký tự. "
+                + "cautionSummary: tóm tắt ngắn gọn các điểm cần lưu ý hoặc chưa hài lòng, tối đa 400 ký tự; "
+                + "nếu không có điểm cần lưu ý thì để chuỗi rỗng. "
+                + "fitVerdict: kết luận ngắn về form/dáng (chạy nhỏ, đúng size hay rộng) dựa trên phản hồi fit, tối đa 250 ký tự. "
+                + "Không dùng Markdown, không emoji, không nhắc tới việc bạn là AI.";
+    }
+
+    static Map<String, Object> buildReviewSummaryResponseSchema() {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "OBJECT");
+        List<String> fields = List.of("prosSummary", "cautionSummary", "fitVerdict");
+        schema.put("required", fields);
+        schema.put("propertyOrdering", fields);
+
+        Map<String, Object> properties = new LinkedHashMap<>();
+        properties.put("prosSummary", describedProperty(typeProperty("STRING"),
+                "Tóm tắt ngắn gọn các điểm được khen trong nhận xét, tiếng Việt có dấu, tối đa 400 ký tự."));
+        properties.put("cautionSummary", describedProperty(typeProperty("STRING"),
+                "Tóm tắt ngắn gọn các điểm cần lưu ý trong nhận xét, tiếng Việt có dấu, tối đa 400 ký tự."));
+        properties.put("fitVerdict", describedProperty(typeProperty("STRING"),
+                "Kết luận ngắn về form/dáng sản phẩm dựa trên phản hồi fit, tiếng Việt có dấu, tối đa 250 ký tự."));
+        schema.put("properties", properties);
+        return schema;
     }
 
     private LlmVoiceResult executeRequest(Map<String, Object> requestBody) {

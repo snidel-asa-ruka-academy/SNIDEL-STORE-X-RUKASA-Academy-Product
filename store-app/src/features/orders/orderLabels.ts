@@ -30,6 +30,8 @@ export function getPaymentStatusMeta(status: PaymentStatus): {
   switch (status) {
     case "UNPAID":
       return { label: "Chưa thanh toán", tone: "blush" };
+    case "PARTIALLY_PAID":
+      return { label: "Đặt cọc một phần", tone: "lavender" };
     case "PAID":
       return { label: "Đã thanh toán", tone: "mint" };
     case "FAILED":

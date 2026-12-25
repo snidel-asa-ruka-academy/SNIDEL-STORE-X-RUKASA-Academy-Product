@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { TicketPercent, Trash2 } from "lucide-react-native";
+import { Gift, Sparkles, TicketPercent, Trash2 } from "lucide-react-native";
 import {
   Badge,
   Button,
@@ -27,6 +27,7 @@ import {
   resolveProductTone,
   useProductsQuery,
 } from "@/features/catalog";
+import { useEvaluatePromotionsQuery } from "@/features/promotions";
 import {
   pickTeaserVoucher,
   useActiveVouchersQuery,
@@ -109,7 +110,30 @@ export default function CartScreen() {
     : rows.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
 
   const shippingFee = subtotal >= 2000000 || subtotal === 0 ? 0 : 30000;
-  const totalAmount = subtotal + shippingFee;
+
+  const promotionItems = rows.map((row) => ({
+    variantId: row.variantId,
+    quantity: row.quantity,
+  }));
+  const promotionsQuery = useEvaluatePromotionsQuery(promotionItems, rows.length > 0);
+  const promotionData = rows.length > 0 ? promotionsQuery.data : undefined;
+  const bundleDiscount = promotionData?.totalBundleDiscount ?? 0;
+  const upcomingGwp = promotionData?.upcomingGwp ?? null;
+  const gwpProgressPct =
+    upcomingGwp && upcomingGwp.minOrderAmount > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              ((upcomingGwp.minOrderAmount - upcomingGwp.remainingAmount) /
+                upcomingGwp.minOrderAmount) *
+                100,
+            ),
+          ),
+        )
+      : 0;
+  const totalAmount = Math.max(0, subtotal + shippingFee - bundleDiscount);
 
   const vouchersQuery = useActiveVouchersQuery(subtotal, rows.length > 0);
   const teaserVoucher = pickTeaserVoucher(vouchersQuery.data ?? []);
@@ -274,6 +298,80 @@ export default function CartScreen() {
             </View>
           ) : null}
 
+          {promotionData &&
+          (promotionData.appliedBundles.length > 0 ||
+            promotionData.gwpGifts.length > 0 ||
+            upcomingGwp != null) ? (
+            <View
+              accessible
+              accessibilityLabel="Ưu đãi combo và quà tặng kèm"
+              style={{
+                borderRadius: 16,
+                backgroundColor: colors.cream,
+                borderWidth: 1,
+                borderColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                gap: 8,
+              }}
+            >
+              {promotionData.appliedBundles.map((bundle) => (
+                <View
+                  key={bundle.code}
+                  className="flex-row items-center gap-2"
+                >
+                  <Sparkles size={16} color={colors.charcoal} strokeWidth={1.75} />
+                  <Text className="flex-1 font-sans text-xs text-charcoal" numberOfLines={1}>
+                    {bundle.name}
+                  </Text>
+                  <Text className="font-sans text-xs text-success">
+                    -{formatVnd(bundle.discountAmount)}
+                  </Text>
+                </View>
+              ))}
+              {promotionData.gwpGifts.map((gift) => (
+                <View
+                  key={`${gift.ruleCode}-${gift.variantId}`}
+                  className="flex-row items-center gap-2"
+                >
+                  <Gift size={16} color={colors.charcoal} strokeWidth={1.75} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text className="font-sans text-xs text-charcoal" numberOfLines={1}>
+                      Quà tặng: {gift.productName}
+                    </Text>
+                    <Text className="font-sans text-xs text-mocha" numberOfLines={1}>
+                      {gift.ruleName} · x{gift.quantity}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+              {promotionData.gwpGifts.length === 0 && upcomingGwp ? (
+                <View style={{ gap: 6 }}>
+                  <Text className="font-sans text-xs text-charcoal">
+                    Còn {formatVnd(upcomingGwp.remainingAmount)} để nhận quà tặng{" "}
+                    {upcomingGwp.ruleName}
+                  </Text>
+                  <View
+                    style={{
+                      height: 6,
+                      borderRadius: 9999,
+                      backgroundColor: colors.beige,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: `${gwpProgressPct}%`,
+                        height: "100%",
+                        backgroundColor: colors.charcoal,
+                      }}
+                    />
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
           {actionError ? (
             <View
               style={{
@@ -414,6 +512,14 @@ export default function CartScreen() {
                   <Text className="font-sans text-sm text-mocha">Tạm tính</Text>
                   <Text className="font-sans text-sm text-charcoal">{formatVnd(subtotal)}</Text>
                 </View>
+                {bundleDiscount > 0 ? (
+                  <View className="flex-row justify-between">
+                    <Text className="font-sans text-sm text-mocha">Ưu đãi combo</Text>
+                    <Text className="font-sans text-sm text-success">
+                      -{formatVnd(bundleDiscount)}
+                    </Text>
+                  </View>
+                ) : null}
                 <View className="flex-row justify-between">
                   <Text className="font-sans text-sm text-mocha">Phí vận chuyển ước tính</Text>
                   <Text className="font-sans text-sm text-success">

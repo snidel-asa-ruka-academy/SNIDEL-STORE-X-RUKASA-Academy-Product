@@ -152,7 +152,7 @@ class OrderPlacementVoucherTest {
         assertThat(saved.getTotalAmount()).isEqualByComparingTo("2300000");
         verify(voucherApi).applyAndConsumeForOrder(
                 "SNIDEL200", new BigDecimal("2500000"), BigDecimal.ZERO, 1L, null);
-        verify(voucherApi).recordVoucherUsage("SNIDEL200", 99L, 1L, null);
+        verify(voucherApi).recordVoucherUsage("SNIDEL200", 99L, 1L, null, new BigDecimal("200000"));
     }
 
     @Test
@@ -180,7 +180,7 @@ class OrderPlacementVoucherTest {
         assertThat(saved.getShippingFee()).isEqualByComparingTo("0");
         assertThat(saved.getDiscountAmount()).isEqualByComparingTo("0");
         assertThat(saved.getTotalAmount()).isEqualByComparingTo("1500000");
-        verify(voucherApi).recordVoucherUsage("FREESHIP", 99L, null, "guest@snidel.vn");
+        verify(voucherApi).recordVoucherUsage("FREESHIP", 99L, null, "guest@snidel.vn", new BigDecimal("35000"));
     }
 
     @Test
@@ -249,7 +249,7 @@ class OrderPlacementVoucherTest {
                 .thenReturn(new AppliedVoucher("SNIDEL200", DiscountType.FIXED,
                         new BigDecimal("200000"), BigDecimal.ZERO));
         doThrow(new IllegalStateException("ledger down"))
-                .when(voucherApi).recordVoucherUsage(anyString(), anyLong(), any(), any());
+                .when(voucherApi).recordVoucherUsage(anyString(), anyLong(), any(), any(), any());
 
         assertThatThrownBy(() -> placementService.placeOrder(
                 "uid-1",

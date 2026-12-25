@@ -26,6 +26,8 @@ import com.snidel.store.payment.domain.PaymentTransactionStatus;
 import com.snidel.store.shared.event.OrderStatusChangedEvent;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
+import com.snidel.store.voucher.api.VoucherApi;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -50,6 +52,7 @@ public class OrderLifecycleService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final NotificationChannelFactory notificationChannelFactory;
+    private final VoucherApi voucherApi;
 
     @Autowired
     public OrderLifecycleService(
@@ -61,7 +64,8 @@ public class OrderLifecycleService {
             PaymentApi paymentApi,
             ApplicationEventPublisher eventPublisher,
             Clock clock,
-            NotificationChannelFactory notificationChannelFactory
+            NotificationChannelFactory notificationChannelFactory,
+            ObjectProvider<VoucherApi> voucherApiProvider
     ) {
         this.orderRepository = orderRepository;
         this.shipmentRepository = shipmentRepository;
@@ -72,6 +76,22 @@ public class OrderLifecycleService {
         this.eventPublisher = eventPublisher;
         this.clock = clock;
         this.notificationChannelFactory = notificationChannelFactory;
+        this.voucherApi = voucherApiProvider != null ? voucherApiProvider.getIfAvailable() : null;
+    }
+
+    public OrderLifecycleService(
+            OrderRepository orderRepository,
+            ShipmentRepository shipmentRepository,
+            OrderSupport orderSupport,
+            OrderStateMachine stateMachine,
+            IdentityApi identityApi,
+            PaymentApi paymentApi,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock,
+            NotificationChannelFactory notificationChannelFactory
+    ) {
+        this(orderRepository, shipmentRepository, orderSupport, stateMachine, identityApi,
+                paymentApi, eventPublisher, clock, notificationChannelFactory, null);
     }
 
     public OrderLifecycleService(
@@ -85,7 +105,13 @@ public class OrderLifecycleService {
             Clock clock
     ) {
         this(orderRepository, shipmentRepository, orderSupport, stateMachine, identityApi,
-                paymentApi, eventPublisher, clock, null);
+                paymentApi, eventPublisher, clock, null, null);
+    }
+
+    private void releaseOrderVoucherIfPresent(Order order) {
+        if (voucherApi != null && order.getVoucherCode() != null && !order.getVoucherCode().isBlank()) {
+            voucherApi.releaseVoucherUsage(order.getVoucherCode(), order.getId());
+        }
     }
 
     @Transactional
@@ -111,6 +137,7 @@ public class OrderLifecycleService {
 
         orderSupport.restockOrderItems(
                 order.getId(), StockMovementReason.ORDER_CANCELLED, order.getOrderCode(), "CUSTOMER", user.id(), order.getCancelReason());
+        releaseOrderVoucherIfPresent(order);
         paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.CANCELLED);
         orderSupport.recordHistory(order.getId(), previous, OrderStatus.CANCELLED, ActorType.CUSTOMER, user.id(), order.getCancelReason());
 
@@ -142,6 +169,7 @@ public class OrderLifecycleService {
 
         orderSupport.restockOrderItems(
                 order.getId(), StockMovementReason.ORDER_CANCELLED, order.getOrderCode(), "CUSTOMER", null, order.getCancelReason());
+        releaseOrderVoucherIfPresent(order);
         paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.CANCELLED);
         orderSupport.recordHistory(order.getId(), previous, OrderStatus.CANCELLED, ActorType.CUSTOMER, null, order.getCancelReason());
 
@@ -344,6 +372,7 @@ public class OrderLifecycleService {
 
         orderSupport.restockOrderItems(
                 order.getId(), StockMovementReason.ORDER_CANCELLED, order.getOrderCode(), "SYSTEM", null, reason);
+        releaseOrderVoucherIfPresent(order);
         paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.EXPIRED);
         orderSupport.recordHistory(order.getId(), previous, OrderStatus.CANCELLED, ActorType.SYSTEM, null, reason);
 
@@ -382,6 +411,7 @@ public class OrderLifecycleService {
         if (target == OrderStatus.CANCELLED || target == OrderStatus.REJECTED) {
             order.setCancelReason(reason);
             order.setCancelledBy(actorType);
+            releaseOrderVoucherIfPresent(order);
             paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.CANCELLED);
         }
         if (target == OrderStatus.COMPLETED

@@ -7,10 +7,11 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { ChevronDown, ChevronUp, Star } from "lucide-react-native";
+import { ChevronDown, ChevronUp, Sparkles, Star } from "lucide-react-native";
 import { Button } from "@/components/ui";
 import { useAuthStore } from "@/features/auth";
 import {
+  useProductReviewSummaryQuery,
   useProductReviewsQuery,
   useReviewEligibilityQuery,
   useSubmitReviewMutation,
@@ -307,6 +308,9 @@ function ReviewForm({
 
 export function ProductReviewsSection({ slug }: { slug: string }) {
   const reviewsQuery = useProductReviewsQuery(slug);
+  const aiSummaryQuery = useProductReviewSummaryQuery(slug);
+  const aiSummary =
+    aiSummaryQuery.data?.available === true ? aiSummaryQuery.data : null;
   const profile = useAuthStore((s) => s.profile);
   const signedIn = Boolean(profile);
   const eligibilityQuery = useReviewEligibilityQuery(slug, signedIn);
@@ -325,6 +329,38 @@ export function ProductReviewsSection({ slug }: { slug: string }) {
     <View accessibilityLabel="Đánh giá sản phẩm" style={styles.card}>
       <Text style={styles.eyebrow}>Customer Reviews</Text>
       <Text style={styles.title}>Đánh giá từ khách hàng</Text>
+
+      {aiSummary ? (
+        <View style={styles.aiCard} accessibilityLabel="Tóm tắt đánh giá bằng AI">
+          <View style={styles.aiHead}>
+            <Sparkles size={14} color={colors.mocha} strokeWidth={1.8} />
+            <Text style={styles.aiEyebrow}>
+              Tóm tắt AI · {aiSummary.reviewCount} đánh giá
+            </Text>
+          </View>
+          {aiSummary.prosSummary ? (
+            <View style={styles.aiRow}>
+              <Text style={styles.aiLabel}>Điểm cộng</Text>
+              <Text style={styles.aiText}>{aiSummary.prosSummary}</Text>
+            </View>
+          ) : null}
+          {aiSummary.cautionSummary ? (
+            <View style={styles.aiRow}>
+              <Text style={styles.aiLabel}>Lưu ý</Text>
+              <Text style={styles.aiText}>{aiSummary.cautionSummary}</Text>
+            </View>
+          ) : null}
+          {aiSummary.fitVerdict ? (
+            <View style={styles.aiRow}>
+              <Text style={styles.aiLabel}>Form dáng</Text>
+              <Text style={styles.aiText}>{aiSummary.fitVerdict}</Text>
+            </View>
+          ) : null}
+          <Text style={styles.aiFoot}>
+            Tổng hợp tự động từ đánh giá đã xác minh · {aiSummary.modelName}
+          </Text>
+        </View>
+      ) : null}
 
       {reviewsQuery.isLoading ? (
         <View style={styles.stateBox} accessibilityLiveRegion="polite">
@@ -480,6 +516,47 @@ const styles = StyleSheet.create({
     lineHeight: 29,
     fontStyle: "italic",
     marginTop: 4,
+  },
+  aiCard: {
+    marginTop: spacing.lg,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.cream,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  aiHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  aiEyebrow: {
+    color: colors.mocha,
+    fontFamily: fontFamilies.sansSemiBold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+  },
+  aiRow: {
+    gap: 2,
+  },
+  aiLabel: {
+    color: colors.mocha,
+    fontFamily: fontFamilies.sansMedium,
+    fontSize: 11,
+  },
+  aiText: {
+    color: colors.charcoal,
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  aiFoot: {
+    color: colors.mocha,
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 10,
+    lineHeight: 15,
   },
   stateBox: {
     marginTop: spacing.lg,

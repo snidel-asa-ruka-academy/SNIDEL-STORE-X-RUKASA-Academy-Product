@@ -49,6 +49,27 @@ public record UpsertVoucherRequest(
 
         Instant expiresAt,
 
-        Boolean active
+        Boolean active,
+
+        @DecimalMin(value = "0", message = "Ngân sách chiến dịch phải lớn hơn hoặc bằng 0.")
+        BigDecimal maxBudget
 ) {
+    public UpsertVoucherRequest(
+            String code,
+            String title,
+            String description,
+            DiscountType discountType,
+            BigDecimal discountValue,
+            BigDecimal maxDiscount,
+            BigDecimal minOrderAmount,
+            Integer usageLimit,
+            Integer perUserLimit,
+            Boolean firstOrderOnly,
+            Instant startsAt,
+            Instant expiresAt,
+            Boolean active
+    ) {
+        this(code, title, description, discountType, discountValue, maxDiscount, minOrderAmount,
+                usageLimit, perUserLimit, firstOrderOnly, startsAt, expiresAt, active, null);
+    }
 }

@@ -19,6 +19,7 @@ export type PaymentMethod = "COD" | "SEPAY";
 
 export type PaymentStatus =
   | "UNPAID"
+  | "PARTIALLY_PAID"
   | "PAID"
   | "FAILED"
   | "PARTIALLY_REFUNDED"

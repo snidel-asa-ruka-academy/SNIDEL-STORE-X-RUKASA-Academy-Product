@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/apiClient";
 import {
+  fetchProductReviewSummary,
   getProductReviews,
   getReviewEligibility,
   submitReview,
@@ -36,6 +37,27 @@ describe("reviewApi", () => {
     expect(mockGet).toHaveBeenCalledTimes(1);
     expect(mockGet).toHaveBeenCalledWith(
       `/api/v1/products/${encodeURIComponent(slug)}/reviews`,
+      { skipAuth: true },
+    );
+  });
+
+  it("fetches the AI review summary with skipAuth", async () => {
+    const slug = "vay/den & trang";
+    const summary = {
+      available: true as const,
+      reviewCount: 5,
+      prosSummary: "Chất liệu đẹp, tôn dáng.",
+      cautionSummary: "Hơi ôm phần eo.",
+      fitVerdict: "Nên chọn lớn hơn 1 size.",
+      modelName: "gemini-2.5-flash",
+      generatedAt: "2026-12-25T03:30:00Z",
+    };
+    mockGet.mockResolvedValue(summary);
+
+    await expect(fetchProductReviewSummary(slug)).resolves.toEqual(summary);
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(mockGet).toHaveBeenCalledWith(
+      `/api/v1/products/${encodeURIComponent(slug)}/reviews/summary`,
       { skipAuth: true },
     );
   });
@@ -107,6 +129,11 @@ describe("reviewApi", () => {
       "reviews",
       "ribbon-tweed-mini-dress",
       "product",
+    ]);
+    expect(REVIEW_QUERY_KEYS.aiSummary("ribbon-tweed-mini-dress")).toEqual([
+      "reviews",
+      "ribbon-tweed-mini-dress",
+      "ai-summary",
     ]);
     expect(REVIEW_QUERY_KEYS.eligibility("ribbon-tweed-mini-dress")).toEqual([
       "reviews",

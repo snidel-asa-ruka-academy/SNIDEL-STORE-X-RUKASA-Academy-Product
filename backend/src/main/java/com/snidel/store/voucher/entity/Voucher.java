@@ -69,6 +69,12 @@ public class Voucher {
     @Column(name = "used_count", nullable = false)
     private Integer usedCount = 0;
 
+    @Column(name = "max_budget", precision = 14, scale = 0)
+    private BigDecimal maxBudget;
+
+    @Column(name = "used_budget", nullable = false, precision = 14, scale = 0)
+    private BigDecimal usedBudget = BigDecimal.ZERO;
+
     @Column(name = "starts_at")
     private Instant startsAt;
 
@@ -99,6 +105,8 @@ public class Voucher {
             Integer perUserLimit,
             Boolean firstOrderOnly,
             Integer usedCount,
+            BigDecimal maxBudget,
+            BigDecimal usedBudget,
             Instant startsAt,
             Instant expiresAt,
             Boolean active
@@ -114,6 +122,8 @@ public class Voucher {
         this.perUserLimit = perUserLimit;
         this.firstOrderOnly = firstOrderOnly != null && firstOrderOnly;
         this.usedCount = usedCount != null ? usedCount : 0;
+        this.maxBudget = maxBudget;
+        this.usedBudget = usedBudget != null ? usedBudget : BigDecimal.ZERO;
         this.startsAt = startsAt;
         this.expiresAt = expiresAt;
         this.active = active != null ? active : true;

@@ -4,6 +4,9 @@ export type {
   FitFeedback,
   HemGuide,
   ProductReview,
+  ProductReviewAiSummary,
+  ProductReviewAiSummaryAvailable,
+  ProductReviewAiSummaryUnavailable,
   ProductReviewsSummary,
   ReviewEligibilityResponse,
   SizeTwinResponse,
@@ -11,6 +14,7 @@ export type {
   SubmitReviewPayload,
 } from "./types";
 export {
+  fetchProductReviewSummary,
   fetchSizeTwin,
   getProductReviews,
   getReviewEligibility,
@@ -18,6 +22,7 @@ export {
 } from "./reviewApi";
 export {
   REVIEW_QUERY_KEYS,
+  useProductReviewSummaryQuery,
   useProductReviewsQuery,
   useReviewEligibilityQuery,
   useSizeTwinQuery,

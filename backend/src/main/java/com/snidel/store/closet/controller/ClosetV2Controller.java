@@ -4,6 +4,7 @@ import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.media.CloudinaryMediaService;
 import com.snidel.store.shared.exception.BadRequestException;
+import com.snidel.store.shared.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -11,6 +12,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,6 +26,8 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -82,6 +86,68 @@ public class ClosetV2Controller {
                 "lastWornAt", now.toString(),
                 "costPerWear", cpw
         );
+    }
+
+    @GetMapping("/wear-stats")
+    public List<Map<String, Object>> listWearStats(@AuthenticationPrincipal Jwt jwt) {
+        AuthenticatedUser user = identityApi.requireActiveUser(jwt.getSubject());
+        List<WearStatRow> rows = jdbcClient.sql("""
+                SELECT item_source, item_ref_id, wear_count, last_worn_at
+                FROM closet_wear_stats
+                WHERE user_id = :uid
+                ORDER BY last_worn_at DESC, id DESC
+                """)
+                .param("uid", user.id())
+                .query((rs, rowNum) -> {
+                    var lastWornAt = rs.getTimestamp("last_worn_at");
+                    return new WearStatRow(
+                            rs.getString("item_source"),
+                            rs.getLong("item_ref_id"),
+                            rs.getInt("wear_count"),
+                            lastWornAt == null ? null : lastWornAt.toInstant()
+                    );
+                })
+                .list();
+
+        List<Map<String, Object>> stats = new ArrayList<>(rows.size());
+        for (WearStatRow row : rows) {
+            BigDecimal unitPrice = resolvePrice(user.id(), row.itemSource(), row.itemRefId());
+            BigDecimal cpw = (unitPrice != null && row.wearCount() > 0)
+                    ? unitPrice.divide(BigDecimal.valueOf(row.wearCount()), 0, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("itemSource", row.itemSource());
+            item.put("itemRefId", row.itemRefId());
+            item.put("wearCount", row.wearCount());
+            item.put("lastWornAt", row.lastWornAt() == null ? null : row.lastWornAt().toString());
+            item.put("costPerWear", cpw);
+            stats.add(item);
+        }
+        return stats;
+    }
+
+    @PatchMapping("/calendar/{id}/worn")
+    @Transactional
+    public Map<String, Object> updateCalendarWorn(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long id,
+            @RequestBody Map<String, Boolean> body
+    ) {
+        AuthenticatedUser user = identityApi.requireActiveUser(jwt.getSubject());
+        boolean worn = body != null && Boolean.TRUE.equals(body.get("worn"));
+        int updated = jdbcClient.sql("""
+                UPDATE outfit_calendar_entries
+                SET worn = :worn
+                WHERE id = :id AND user_id = :uid
+                """)
+                .param("worn", worn)
+                .param("id", id)
+                .param("uid", user.id())
+                .update();
+        if (updated == 0) {
+            throw new NotFoundException("CALENDAR_ENTRY_NOT_FOUND", "Không tìm thấy lịch phối đồ.");
+        }
+        return Map.of("id", id, "worn", worn);
     }
 
     @GetMapping("/calendar")
@@ -143,6 +209,8 @@ public class ClosetV2Controller {
         return jdbcClient.sql("SELECT purchase_price FROM closet_items WHERE id = :refId AND user_id = :uid")
                 .param("refId", refId).param("uid", userId).query(BigDecimal.class).optional().orElse(null);
     }
+
+    private record WearStatRow(String itemSource, Long itemRefId, int wearCount, Instant lastWornAt) {}
 
     public record WearRequest(String itemSource, Long itemRefId) {}
     public record CalendarEntryRequest(LocalDate plannedDate, String title, String occasion, String weatherSummary, String itemsJson) {}

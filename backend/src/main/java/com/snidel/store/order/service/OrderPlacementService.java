@@ -431,6 +431,7 @@ public class OrderPlacementService {
         BigDecimal discountAmount = BigDecimal.ZERO;
         BigDecimal effectiveShippingFee = shippingFee;
         String appliedVoucherCode = null;
+        BigDecimal appliedVoucherBudget = BigDecimal.ZERO;
         if (voucherCode != null) {
             if (voucherApi == null) {
                 throw new BadRequestException("VOUCHER_UNAVAILABLE", "Chức năng mã giảm giá chưa sẵn sàng.", "voucherCode");
@@ -442,6 +443,7 @@ public class OrderPlacementService {
             BigDecimal shippingDiscount = applied.shippingDiscount() != null
                     ? applied.shippingDiscount()
                     : BigDecimal.ZERO;
+            appliedVoucherBudget = discountAmount.add(shippingDiscount);
             effectiveShippingFee = shippingFee.subtract(shippingDiscount).max(BigDecimal.ZERO);
         }
         BigDecimal storeCreditUsed = BigDecimal.ZERO;
@@ -524,7 +526,8 @@ public class OrderPlacementService {
         orderItemRepository.saveAll(entities);
         orderSupport.recordHistory(savedOrder.getId(), null, OrderStatus.PENDING, ActorType.CUSTOMER, userId, "Đơn hàng mới được tạo.");
         if (appliedVoucherCode != null) {
-            voucherApi.recordVoucherUsage(appliedVoucherCode, savedOrder.getId(), userId, guestEmail);
+            voucherApi.recordVoucherUsage(
+                    appliedVoucherCode, savedOrder.getId(), userId, guestEmail, appliedVoucherBudget);
         }
 
         // Chống trừ kho 2 lần: tiêu thụ phiếu giữ chỗ ngay trong cùng transaction cho cả COD lẫn SePay

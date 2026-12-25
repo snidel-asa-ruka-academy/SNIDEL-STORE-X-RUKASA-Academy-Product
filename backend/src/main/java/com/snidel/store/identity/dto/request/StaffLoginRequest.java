@@ -12,6 +12,12 @@ public record StaffLoginRequest(
 
         @NotBlank(message = "Mật khẩu không được để trống.")
         @Size(max = 128, message = "Mật khẩu tối đa 128 ký tự.")
-        String password
+        String password,
+
+        @Size(max = 10, message = "Mã MFA không hợp lệ.")
+        String totpCode
 ) {
+    public StaffLoginRequest(String email, String password) {
+        this(email, password, null);
+    }
 }

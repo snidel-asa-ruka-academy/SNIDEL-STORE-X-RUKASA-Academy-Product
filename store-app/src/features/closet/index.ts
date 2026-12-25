@@ -1,13 +1,36 @@
 export type {
   ClosetItem,
   ClosetOverview,
+  ClosetWearSource,
+  ClosetWearStat,
+  CreateCalendarEntryRequest,
+  CreateCalendarEntryResponse,
   CreateClosetItemRequest,
+  OutfitCalendarEntry,
   PurchasedClosetItem,
+  RecordClosetWearRequest,
+  ToggleCalendarWornResponse,
 } from "./types";
-export { addClosetItem, deleteClosetItem, fetchClosetOverview } from "./closetApi";
+export {
+  addClosetItem,
+  createCalendarEntry,
+  deleteCalendarEntry,
+  deleteClosetItem,
+  fetchClosetCalendar,
+  fetchClosetOverview,
+  fetchWearStats,
+  recordClosetWear,
+  toggleCalendarWorn,
+} from "./closetApi";
 export {
   CLOSET_QUERY_KEYS,
   useAddClosetItemMutation,
+  useClosetCalendarQuery,
   useClosetOverviewQuery,
+  useClosetWearStatsQuery,
+  useCreateCalendarEntryMutation,
+  useDeleteCalendarEntryMutation,
   useDeleteClosetItemMutation,
+  useRecordClosetWearMutation,
+  useToggleCalendarWornMutation,
 } from "./useClosetQueries";

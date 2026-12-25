@@ -30,6 +30,21 @@ public interface VoucherApi {
      * Idempotent per (voucher, order): a duplicate pair is ignored.
      */
     default void recordVoucherUsage(String voucherCode, Long orderId, Long userId, String guestEmail) {
+        recordVoucherUsage(voucherCode, orderId, userId, guestEmail, BigDecimal.ZERO);
+    }
+
+    /**
+     * Persists the redemption ledger row including the exact discount consumed from campaign budget.
+     */
+    default void recordVoucherUsage(
+            String voucherCode, Long orderId, Long userId, String guestEmail, BigDecimal discountAmount) {
         // no-op default so callers without ledger support stay functional
+    }
+
+    /**
+     * Idempotently releases a voucher usage and its campaign budget when an order is cancelled/expired.
+     */
+    default void releaseVoucherUsage(String voucherCode, Long orderId) {
+        // no-op default so callers without rollback support stay functional
     }
 }

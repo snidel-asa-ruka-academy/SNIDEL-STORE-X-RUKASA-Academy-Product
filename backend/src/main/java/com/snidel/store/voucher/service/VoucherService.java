@@ -156,11 +156,21 @@ public class VoucherService implements VoucherApi {
 
         checkUserLimits(voucher, userId, guestEmail);
 
-        int updated = voucherRepository.incrementUsedCountIfAvailable(normalizedCode, now);
+        BigDecimal totalDiscount = evaluation.discountAmount().add(evaluation.shippingDiscount());
+        if (voucher.getMaxBudget() != null
+                && nonNegative(voucher.getUsedBudget()).add(totalDiscount).compareTo(voucher.getMaxBudget()) > 0) {
+            throw new ConflictException(
+                    "VOUCHER_BUDGET_EXHAUSTED",
+                    "Mã giảm giá đã hết ngân sách chiến dịch.",
+                    "voucherCode"
+            );
+        }
+
+        int updated = voucherRepository.consumeWithBudgetIfAvailable(normalizedCode, totalDiscount, now);
         if (updated == 0) {
             throw new ConflictException(
                     "VOUCHER_USAGE_LIMIT_REACHED",
-                    "Mã giảm giá đã hết lượt sử dụng hoặc không còn hiệu lực.",
+                    "Mã giảm giá đã hết lượt sử dụng, hết ngân sách hoặc không còn hiệu lực.",
                     "voucherCode"
             );
         }
@@ -180,6 +190,13 @@ public class VoucherService implements VoucherApi {
     @Override
     @Transactional
     public void recordVoucherUsage(String voucherCode, Long orderId, Long userId, String guestEmail) {
+        recordVoucherUsage(voucherCode, orderId, userId, guestEmail, BigDecimal.ZERO);
+    }
+
+    @Override
+    @Transactional
+    public void recordVoucherUsage(
+            String voucherCode, Long orderId, Long userId, String guestEmail, BigDecimal discountAmount) {
         if (voucherCode == null || orderId == null) {
             return;
         }
@@ -192,8 +209,26 @@ public class VoucherService implements VoucherApi {
                     .orderId(orderId)
                     .userId(userId)
                     .guestEmail(normalizeGuestEmail(guestEmail))
+                    .discountAmount(nonNegative(discountAmount))
                     .build());
         });
+    }
+
+    @Override
+    @Transactional
+    public void releaseVoucherUsage(String voucherCode, Long orderId) {
+        if (voucherCode == null || orderId == null) {
+            return;
+        }
+        Instant now = Instant.now(clock);
+        voucherRepository.findByCode(normalizeCode(voucherCode)).ifPresent(voucher ->
+                voucherUsageRepository.findByVoucherIdAndOrderId(voucher.getId(), orderId).ifPresent(usage -> {
+                    int marked = voucherUsageRepository.markReleasedIfActive(usage.getId(), now);
+                    if (marked > 0) {
+                        voucherRepository.releaseUsageAndBudget(voucher.getId(), nonNegative(usage.getDiscountAmount()));
+                    }
+                })
+        );
     }
 
     // ---------------------------------------------------------------------
@@ -260,6 +295,8 @@ public class VoucherService implements VoucherApi {
                 .perUserLimit(request.perUserLimit())
                 .firstOrderOnly(request.firstOrderOnly() != null && request.firstOrderOnly())
                 .usedCount(0)
+                .maxBudget(request.maxBudget())
+                .usedBudget(BigDecimal.ZERO)
                 .startsAt(request.startsAt())
                 .expiresAt(request.expiresAt())
                 .active(request.active() != null ? request.active() : true)
@@ -288,6 +325,7 @@ public class VoucherService implements VoucherApi {
         voucher.setUsageLimit(request.usageLimit());
         voucher.setPerUserLimit(request.perUserLimit());
         voucher.setFirstOrderOnly(Boolean.TRUE.equals(request.firstOrderOnly()));
+        voucher.setMaxBudget(request.maxBudget());
         voucher.setStartsAt(request.startsAt());
         voucher.setExpiresAt(request.expiresAt());
         if (request.active() != null) {
@@ -392,7 +430,7 @@ public class VoucherService implements VoucherApi {
             return Evaluation.invalid("Mã giảm giá đã hết hạn.", shortfall);
         }
         if (isExhausted(voucher)) {
-            return Evaluation.invalid("Mã giảm giá đã hết lượt sử dụng.", shortfall);
+            return Evaluation.invalid("Mã giảm giá đã hết lượt sử dụng hoặc hết ngân sách chiến dịch.", shortfall);
         }
         if (shortfall.compareTo(BigDecimal.ZERO) > 0) {
             return Evaluation.invalid(
@@ -420,9 +458,13 @@ public class VoucherService implements VoucherApi {
     }
 
     private static boolean isExhausted(Voucher voucher) {
-        return voucher.getUsageLimit() != null
+        boolean countExhausted = voucher.getUsageLimit() != null
                 && voucher.getUsedCount() != null
                 && voucher.getUsedCount() >= voucher.getUsageLimit();
+        boolean budgetExhausted = voucher.getMaxBudget() != null
+                && voucher.getUsedBudget() != null
+                && voucher.getUsedBudget().compareTo(voucher.getMaxBudget()) >= 0;
+        return countExhausted || budgetExhausted;
     }
 
     private static boolean isAvailableAt(Voucher voucher, Instant now) {
@@ -471,6 +513,8 @@ public class VoucherService implements VoucherApi {
                 v.isFirstOrderOnly(),
                 v.getUsedCount(),
                 remainingUses,
+                v.getMaxBudget(),
+                nonNegative(v.getUsedBudget()),
                 v.getStartsAt(),
                 v.getExpiresAt(),
                 v.isActive(),

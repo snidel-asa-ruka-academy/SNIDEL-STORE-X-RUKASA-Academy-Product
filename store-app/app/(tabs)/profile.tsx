@@ -3,9 +3,11 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter, type Href } from "expo-router";
 import {
+  Award,
   Bell,
   BookOpen,
   ChevronRight,
+  Coins,
   Heart,
   KeyRound,
   MapPin,
@@ -13,6 +15,7 @@ import {
   Search,
   Shirt,
   Sparkles,
+  Wallet,
 } from "lucide-react-native";
 import { Badge, Button, LabeledInput, StateView, TopBar } from "@/components/ui";
 import {
@@ -23,9 +26,11 @@ import {
   useAuthStore,
   useUpdateProfileMutation,
 } from "@/features/auth";
+import { useLoyaltyOverviewQuery } from "@/features/loyalty";
 import { getFirebaseAuth } from "@/lib/firebase";
+import { formatVnd } from "@/lib/format";
 import { isApiError } from "@/types/problemDetail";
-import { colors } from "@/theme";
+import { colors, fontFamilies } from "@/theme";
 
 function getInitials(name?: string | null): string {
   if (!name?.trim()) return "SN";
@@ -49,6 +54,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { profile, firebaseUser, initialized, syncing, lockedMessage } = useAuthStore();
   const addressesQuery = useAddressesQuery(Boolean(profile));
+  const loyaltyQuery = useLoyaltyOverviewQuery(Boolean(profile));
   const updateProfileMutation = useUpdateProfileMutation();
 
   const [editingProfile, setEditingProfile] = useState(false);
@@ -293,6 +299,109 @@ export default function ProfileScreen() {
                   }}
                 />
               )}
+            </View>
+
+            <View
+              style={{
+                backgroundColor: "#FFFFFF",
+                borderRadius: 24,
+                borderWidth: 1,
+                borderColor: colors.border,
+                padding: 16,
+                gap: 10,
+              }}
+            >
+              <View className="flex-row items-center justify-between">
+                <View className="flex-row items-center gap-2">
+                  <Award size={16} color={colors.textPrimary} strokeWidth={1.8} />
+                  <Text className="font-display text-base text-charcoal">SNIDEL Club</Text>
+                </View>
+                {loyaltyQuery.data ? (
+                  <Badge label={loyaltyQuery.data.tierDisplayName} tone="lavender" />
+                ) : null}
+              </View>
+
+              {loyaltyQuery.isLoading ? (
+                <Text className="font-sans text-xs text-mocha">
+                  Đang tải thông tin SNIDEL Club...
+                </Text>
+              ) : loyaltyQuery.isError ? (
+                <View style={{ gap: 6 }}>
+                  <Text className="font-sans text-xs text-danger">
+                    Không lấy được thông tin SNIDEL Club. Vui lòng thử lại.
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Thử lại thông tin SNIDEL Club"
+                    onPress={() => void loyaltyQuery.refetch()}
+                    style={{ minHeight: 36, justifyContent: "center", alignSelf: "flex-start" }}
+                  >
+                    <Text className="font-sans text-xs text-charcoal underline">Thử lại</Text>
+                  </Pressable>
+                </View>
+              ) : loyaltyQuery.data ? (
+                <>
+                  <View className="flex-row gap-3">
+                    <View
+                      style={{
+                        flex: 1,
+                        backgroundColor: colors.cream,
+                        borderRadius: 16,
+                        padding: 12,
+                        gap: 4,
+                      }}
+                    >
+                      <View className="flex-row items-center gap-1.5">
+                        <Coins size={13} color={colors.mocha} strokeWidth={1.8} />
+                        <Text
+                          style={{
+                            fontFamily: fontFamilies.sansSemiBold,
+                            fontSize: 10,
+                            letterSpacing: 1.2,
+                            color: colors.mocha,
+                          }}
+                        >
+                          ĐIỂM TÍCH LŨY
+                        </Text>
+                      </View>
+                      <Text className="font-display text-xl text-charcoal">
+                        {loyaltyQuery.data.pointsBalance.toLocaleString("vi-VN")}
+                      </Text>
+                    </View>
+                    <View
+                      style={{
+                        flex: 1,
+                        backgroundColor: colors.cream,
+                        borderRadius: 16,
+                        padding: 12,
+                        gap: 4,
+                      }}
+                    >
+                      <View className="flex-row items-center gap-1.5">
+                        <Wallet size={13} color={colors.mocha} strokeWidth={1.8} />
+                        <Text
+                          style={{
+                            fontFamily: fontFamilies.sansSemiBold,
+                            fontSize: 10,
+                            letterSpacing: 1.2,
+                            color: colors.mocha,
+                          }}
+                        >
+                          STORE CREDIT
+                        </Text>
+                      </View>
+                      <Text className="font-display text-xl text-charcoal">
+                        {formatVnd(loyaltyQuery.data.storeCreditBalance)}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text className="font-sans text-xs leading-5 text-mocha">
+                    {loyaltyQuery.data.nextTierDisplayName
+                      ? `Còn ${formatVnd(loyaltyQuery.data.amountToNextTier)} để nâng hạng ${loyaltyQuery.data.nextTierDisplayName}.`
+                      : "Bạn đang ở hạng thành viên cao nhất của SNIDEL Club."}
+                  </Text>
+                </>
+              ) : null}
             </View>
 
             <View

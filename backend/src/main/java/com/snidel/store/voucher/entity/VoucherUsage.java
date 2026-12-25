@@ -19,6 +19,7 @@ import lombok.Setter;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
@@ -47,15 +48,22 @@ public class VoucherUsage {
     @Column(name = "guest_email")
     private String guestEmail;
 
+    @Column(name = "discount_amount", nullable = false, precision = 12, scale = 0)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    @Column(name = "released_at")
+    private Instant releasedAt;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     @Builder
-    private VoucherUsage(Voucher voucher, Long orderId, Long userId, String guestEmail) {
+    private VoucherUsage(Voucher voucher, Long orderId, Long userId, String guestEmail, BigDecimal discountAmount) {
         this.voucher = voucher;
         this.orderId = orderId;
         this.userId = userId;
         this.guestEmail = guestEmail != null ? guestEmail.trim().toLowerCase(java.util.Locale.ROOT) : null;
+        this.discountAmount = discountAmount != null ? discountAmount : BigDecimal.ZERO;
     }
 }

@@ -693,6 +693,88 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /api/v1/admin/outbox:
+    get:
+      tags: [outbox]
+      operationId: get_api_v1_admin_outbox
+      summary: List transactional notification outbox records and status counts (ADMIN)
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /api/v1/admin/outbox/{id}/retry:
+    post:
+      tags: [outbox]
+      operationId: post_api_v1_admin_outbox_id_retry
+      summary: Reset a notification outbox record to PENDING for immediate retry (ADMIN)
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+        '404':
+          description: Outbox entry not found
+  /api/v1/admin/observability/summary:
+    get:
+      tags: [observability]
+      operationId: get_api_v1_admin_observability_summary
+      summary: Lightweight p50/p95/p99 latency, error rate, heap MB, and outbox summary (ADMIN)
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/mcp:
+    post:
+      tags: [mcp]
+      operationId: post_api_v1_mcp
+      summary: Read-only Model Context Protocol (MCP) JSON-RPC 2.0 endpoint (2024-11-05)
+      responses:
+        '200':
+          description: JSON-RPC 2.0 response
+  /api/v1/staff/auth/mfa/status:
+    get:
+      tags: [Identity]
+      operationId: get_api_v1_staff_auth_mfa_status
+      summary: Get current staff TOTP MFA status
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/staff/auth/mfa/setup:
+    post:
+      tags: [Identity]
+      operationId: post_api_v1_staff_auth_mfa_setup
+      summary: Initialize opt-in TOTP MFA secret and otpauth URI for current staff user
+      responses:
+        '200':
+          description: OK
+        '409':
+          description: MFA already enabled
+  /api/v1/staff/auth/mfa/enable:
+    post:
+      tags: [Identity]
+      operationId: post_api_v1_staff_auth_mfa_enable
+      summary: Verify 6-digit TOTP code and enable MFA for current staff user
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Invalid TOTP code
+  /api/v1/staff/auth/mfa/disable:
+    post:
+      tags: [Identity]
+      operationId: post_api_v1_staff_auth_mfa_disable
+      summary: Verify 6-digit TOTP code and disable MFA for current staff user
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: Invalid TOTP code
   /api/v1/notifications:
     get:
       tags: [Notifications]
@@ -2487,6 +2569,18 @@ paths:
           description: OK
         '401':
           description: Unauthorized
+  /api/v1/closet/calendar/{id}/worn:
+    patch:
+      tags: [closet]
+      operationId: patch_api_v1_closet_calendar_id_worn
+      summary: Toggle worn flag on a planned outfit calendar entry
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+        '404':
+          description: Calendar entry not found
   /api/v1/closet/items/upload:
     post:
       tags: [closet]
@@ -2502,6 +2596,16 @@ paths:
       tags: [closet]
       operationId: post_api_v1_closet_wear
       summary: Auto-synced from ClosetV2Controller
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet/wear-stats:
+    get:
+      tags: [closet]
+      operationId: get_api_v1_closet_wear_stats
+      summary: List wear counts and cost-per-wear for current user's closet items
       responses:
         '200':
           description: OK
