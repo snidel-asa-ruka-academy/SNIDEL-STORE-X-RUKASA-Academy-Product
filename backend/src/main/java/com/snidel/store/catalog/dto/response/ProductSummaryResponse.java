@@ -16,8 +16,25 @@ public record ProductSummaryResponse(
         String primaryImageUrl,
         boolean inStock,
         int totalStock,
-        CatalogStatus status
+        CatalogStatus status,
+        String secondaryImageUrl
 ) {
+    public ProductSummaryResponse(
+            Long id,
+            String name,
+            String slug,
+            String categoryName,
+            String editionCode,
+            EditLabel editLabel,
+            BigDecimal basePrice,
+            String primaryImageUrl,
+            boolean inStock,
+            int totalStock,
+            CatalogStatus status
+    ) {
+        this(id, name, slug, categoryName, editionCode, editLabel, basePrice, primaryImageUrl, inStock, totalStock, status, null);
+    }
+
     public ProductSummaryResponse(
             Long id,
             String name,
@@ -30,6 +47,6 @@ public record ProductSummaryResponse(
             boolean inStock,
             CatalogStatus status
     ) {
-        this(id, name, slug, categoryName, editionCode, editLabel, basePrice, primaryImageUrl, inStock, 0, status);
+        this(id, name, slug, categoryName, editionCode, editLabel, basePrice, primaryImageUrl, inStock, 0, status, null);
     }
 }

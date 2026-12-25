@@ -559,8 +559,15 @@ public class CatalogService implements CatalogApi {
             totalStockByProductId.put(productId, stock);
         }
         Map<Long, String> primaryImageByProductId = new HashMap<>();
+        Map<Long, String> secondaryImageByProductId = new HashMap<>();
         for (ProductImage image : imageRepository.findByProductIdInOrderByIsPrimaryDescDisplayOrderAscIdAsc(productIds)) {
-            primaryImageByProductId.putIfAbsent(image.getProductId(), image.getImageUrl());
+            Long productId = image.getProductId();
+            String primary = primaryImageByProductId.get(productId);
+            if (primary == null) {
+                primaryImageByProductId.put(productId, image.getImageUrl());
+            } else if (!primary.equals(image.getImageUrl())) {
+                secondaryImageByProductId.putIfAbsent(productId, image.getImageUrl());
+            }
         }
 
         List<ProductSummaryResponse> items = pageData.getContent().stream()
@@ -577,7 +584,8 @@ public class CatalogService implements CatalogApi {
                             primaryImageByProductId.get(row.id()),
                             totalStock > 0,
                             totalStock,
-                            row.status()
+                            row.status(),
+                            secondaryImageByProductId.get(row.id())
                     );
                 })
                 .toList();
