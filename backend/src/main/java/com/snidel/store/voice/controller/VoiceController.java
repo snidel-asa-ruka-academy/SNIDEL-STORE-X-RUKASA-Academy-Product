@@ -11,6 +11,7 @@ import com.snidel.store.voice.dto.VoiceStatusResponse;
 import com.snidel.store.voice.service.VoiceRateLimiter;
 import com.snidel.store.voice.service.VoiceStylistService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -172,6 +174,31 @@ public class VoiceController {
 
         HttpHeaders headers = voiceHeaders(result);
         return ResponseEntity.ok().headers(headers).body(result.body());
+    }
+
+    @PostMapping(value = "/chat-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter chatStream(
+            @Valid @RequestBody VoiceChatRequest request,
+            @RequestParam(value = "includeAudio", defaultValue = "true") boolean includeAudio,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest httpRequest
+    ) {
+        rateLimiter.assertAllowed(clientIp(httpRequest));
+
+        if (request == null || request.text() == null || request.text().isBlank()) {
+            throw new BadRequestException("INVALID_TEXT", "Vui lòng nhập nội dung chat hợp lệ.", "text");
+        }
+
+        SseEmitter emitter = new SseEmitter(60_000L);
+        stylistService.streamChat(
+                request.text().trim(),
+                request.history(),
+                request.editionCode(),
+                firebaseUid(jwt),
+                request.recentSlugs(),
+                includeAudio,
+                emitter);
+        return emitter;
     }
 
     private HttpHeaders voiceHeaders(VoiceStylistService.VoiceTurnResult result) throws IOException {

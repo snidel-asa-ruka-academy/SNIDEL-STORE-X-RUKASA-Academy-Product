@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { Image } from "expo-image";
 import { ArrowRight, Bell, Mic, QrCode, Search } from "lucide-react-native";
 import { BottomScrim, ProductCard, StateView } from "@/components/ui";
+import { WeatherMoodStrip } from "@/components/home/WeatherMoodStrip";
 import {
   formatEditDisplay,
   resolveCategoryImage,
@@ -258,6 +259,8 @@ export default function StoreHomeScreen() {
             </View>
           </View>
         </View>
+
+        <WeatherMoodStrip />
 
         <View style={{ marginTop: 28, gap: 14 }}>
           <View style={{ paddingHorizontal: 16 }}>

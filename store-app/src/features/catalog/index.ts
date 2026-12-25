@@ -34,6 +34,16 @@ export {
   useProductsQuery,
 } from "./useCatalogQueries";
 export {
+  fetchCityWeather,
+  resolveAdaptiveMood,
+  resolveTimeMood,
+  type AdaptiveMood,
+  type CityCode,
+  type CityWeather,
+  type EditionCode,
+  type TimeMood,
+} from "./weatherMood";
+export {
   buildVibeSearchQueryString,
   searchByVibe,
   type VibeSearchItem,

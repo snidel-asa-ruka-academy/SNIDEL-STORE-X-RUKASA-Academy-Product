@@ -12,13 +12,21 @@ import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 @Slf4j
 @Component
@@ -27,6 +35,7 @@ public class GeminiLlmClient {
     static final int MAX_HISTORY_TURNS = 6;
     static final int MAX_OUTPUT_TOKENS = 320;
     static final int MAX_COPY_OUTPUT_TOKENS = 600;
+    static final int MAX_STREAM_OUTPUT_TOKENS = 280;
 
     public record ProductCopyResult(
             String description,
@@ -121,6 +130,9 @@ public class GeminiLlmClient {
     private final VoiceCatalogContextService catalogContextService;
     private final RestClient restClient;
     private final JsonMapper jsonMapper;
+    private final HttpClient streamingHttpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
 
     public GeminiLlmClient(
             VoiceProperties properties,
@@ -157,6 +169,95 @@ public class GeminiLlmClient {
         }
 
         return executeRequest(buildRequestBody(userText, history, catalogContext));
+    }
+
+    public void streamPlainTextReply(
+            String userText,
+            List<VoiceHistoryMessage> history,
+            String catalogContext,
+            Consumer<String> onDelta
+    ) {
+        if (!isConfigured()) {
+            throw new ServiceUnavailableException("VOICE_NOT_CONFIGURED",
+                    "Trợ lý giọng nói chưa được cấu hình. Vui lòng dán API key LLM vào backend.");
+        }
+        String requestJson;
+        try {
+            requestJson = jsonMapper.writeValueAsString(
+                    buildStreamRequestBody(userText, history, catalogContext));
+        } catch (RuntimeException ex) {
+            throw new ServiceUnavailableException("LLM_UNAVAILABLE",
+                    "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
+        }
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(buildStreamUrl()))
+                .timeout(Duration.ofSeconds(45))
+                .header("x-goog-api-key", properties.llm().geminiApiKey())
+                .header("Content-Type", MediaType.APPLICATION_JSON_VALUE)
+                .header("Accept", MediaType.TEXT_EVENT_STREAM_VALUE)
+                .POST(HttpRequest.BodyPublishers.ofString(requestJson))
+                .build();
+        try {
+            HttpResponse<Stream<String>> response =
+                    streamingHttpClient.send(request, HttpResponse.BodyHandlers.ofLines());
+            try (Stream<String> lines = response.body()) {
+                if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                    log.warn("Gemini stream failed with status {}", response.statusCode());
+                    throw new ServiceUnavailableException("LLM_UNAVAILABLE",
+                            "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
+                }
+                lines.forEach(line -> extractSseDelta(line, onDelta));
+            }
+        } catch (ServiceUnavailableException ex) {
+            throw ex;
+        } catch (IOException ex) {
+            log.warn("Gemini stream failed: {}", ex.getMessage());
+            throw new ServiceUnavailableException("LLM_UNAVAILABLE",
+                    "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            log.warn("Gemini stream interrupted");
+            throw new ServiceUnavailableException("LLM_UNAVAILABLE",
+                    "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
+        }
+    }
+
+    static void extractSseDelta(String line, Consumer<String> onDelta) {
+        if (line == null) {
+            return;
+        }
+        String trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) {
+            return;
+        }
+        String payload = trimmed.substring(5).trim();
+        if (payload.isEmpty() || "[DONE]".equals(payload)) {
+            return;
+        }
+        // parse per line; malformed keep-alive fragments are ignored
+        JsonNode root;
+        try {
+            root = STREAM_JSON.readTree(payload);
+        } catch (RuntimeException ex) {
+            return;
+        }
+        JsonNode candidates = root == null ? null : root.get("candidates");
+        if (candidates == null || !candidates.isArray() || candidates.isEmpty()) {
+            return;
+        }
+        JsonNode parts = candidates.get(0).path("content").path("parts");
+        if (!parts.isArray()) {
+            return;
+        }
+        for (JsonNode part : parts) {
+            JsonNode textNode = part.get("text");
+            if (textNode != null && !textNode.isNull()) {
+                String text = textNode.asString();
+                if (text != null && !text.isEmpty()) {
+                    onDelta.accept(text);
+                }
+            }
+        }
     }
 
     public LlmVoiceResult chatStructuredImage(
@@ -445,6 +546,66 @@ public class GeminiLlmClient {
             return null;
         }
         return node.asInt();
+    }
+
+    String buildStreamUrl() {
+        return apiBaseUrl() + "/models/" + modelName() + ":streamGenerateContent?alt=sse";
+    }
+
+    private String apiBaseUrl() {
+        String base = properties.llm().baseUrl() == null || properties.llm().baseUrl().isBlank()
+                ? "https://generativelanguage.googleapis.com/v1beta"
+                : properties.llm().baseUrl().trim();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        return base;
+    }
+
+    private String modelName() {
+        return properties.llm().model() == null || properties.llm().model().isBlank()
+                ? "gemini-3.5-flash-lite"
+                : properties.llm().model().trim();
+    }
+
+    Map<String, Object> buildStreamRequestBody(
+            String userText,
+            List<VoiceHistoryMessage> history,
+            String catalogContext
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        Map<String, Object> systemText = new LinkedHashMap<>();
+        systemText.put("text", buildStreamSystemPrompt(catalogContext));
+        Map<String, Object> systemInstruction = new LinkedHashMap<>();
+        systemInstruction.put("parts", List.of(systemText));
+        body.put("system_instruction", systemInstruction);
+
+        List<Map<String, Object>> contents = new ArrayList<>();
+        for (VoiceHistoryMessage message : trimHistory(history)) {
+            if (message == null || message.content() == null || message.content().isBlank()) {
+                continue;
+            }
+            contents.add(toContent(mapRole(message.role()), message.content().trim()));
+        }
+        contents.add(toContent("user", userText == null ? "" : userText.trim()));
+        body.put("contents", contents);
+
+        Map<String, Object> generationConfig = new LinkedHashMap<>();
+        generationConfig.put("maxOutputTokens", MAX_STREAM_OUTPUT_TOKENS);
+        generationConfig.put("temperature", 0.5);
+        body.put("generationConfig", generationConfig);
+        return body;
+    }
+
+    static String buildStreamSystemPrompt(String catalogContext) {
+        return "Bạn là stylist boutique SNIDEL x ASA & RUKA Store, dịu dàng, tinh tế, xưng mình/gọi bạn. "
+                + "Không mạo nhận là đại diện chính thức của SNIDEL, Ruka hay Asa. "
+                + "Trả lời bằng tiếng Việt có dấu, văn nói tự nhiên, 2-4 câu ngắn, mỗi câu trọn ý để đọc thành tiếng ngay. "
+                + "Không dùng JSON, không Markdown, không emoji, không đọc slug hay mã ID. "
+                + "Chỉ nhắc sản phẩm, giá và tình trạng còn hàng từ danh sách thật bên dưới; không bịa thêm. "
+                + "Khi khách hỏi ngoài thời trang, nhẹ nhàng kéo lại chủ đề váy, áo và phụ kiện SNIDEL. "
+                + "Không nhắc lại thông tin cá nhân, đơn hàng, email, số điện thoại hay địa chỉ. "
+                + "Ngữ cảnh sản phẩm thật:\n" + catalogContext;
     }
 
     String buildUrl() {
@@ -816,6 +977,8 @@ public class GeminiLlmClient {
                 + "Nếu khách hỏi ngoài thời trang, hãy nhẹ nhàng kéo lại chủ đề váy, áo và phụ kiện SNIDEL. "
                 + "Ngữ cảnh sản phẩm thật:\n" + catalogContext;
     }
+
+    private static final JsonMapper STREAM_JSON = JsonMapper.builder().build();
 
     private String extractReplyText(String responseBody) {
         if (responseBody == null || responseBody.isBlank()) {

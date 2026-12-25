@@ -146,6 +146,7 @@ public class SecurityConfig {
                                 "/api/v1/payments/sepay/webhook",
                                 "/api/v1/staff/auth/login",
                                 "/api/v1/voice/stylist",
+                                "/api/v1/voice/chat-stream",
                                 "/api/v1/voice/voice-tts",
                                 "/api/v1/voice/chat-tts",
                                 "/api/v1/voice/image-stylist",

@@ -17,17 +17,25 @@ import com.snidel.store.voice.dto.VoiceAction;
 import com.snidel.store.voice.dto.VoiceComparisonCard;
 import com.snidel.store.voice.dto.VoiceHistoryMessage;
 import com.snidel.store.voice.dto.VoiceOutfitCard;
+import com.snidel.store.shared.exception.AppException;
 import com.snidel.store.voice.dto.VoiceProductCard;
+import com.snidel.store.voice.util.SentenceChunker;
 import com.snidel.store.voice.util.TtsTextSanitizer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -118,6 +126,146 @@ public class VoiceStylistService {
     public VoiceTurnResult processText(String userText, List<VoiceHistoryMessage> history, String editionCode,
                                        String firebaseUid, List<String> recentSlugs) {
         return processTurn(userText, history, editionCode, null, firebaseUid, recentSlugs);
+    }
+
+    public void streamChat(
+            String userText,
+            List<VoiceHistoryMessage> history,
+            String editionCode,
+            String firebaseUid,
+            List<String> recentSlugs,
+            boolean includeAudio,
+            SseEmitter emitter
+    ) {
+        long startNanos = System.nanoTime();
+        Thread.ofVirtual().name("voice-stream").start(() -> {
+            boolean[] aborted = {false};
+            try {
+                VoiceCatalogContextService.CatalogSnapshot snapshot =
+                        catalogContextService.buildCatalogSnapshot(editionCode);
+                AuthenticatedUser user = resolveActiveUser(firebaseUid);
+                String promptContext = snapshot.promptContext()
+                        + buildPurchaseHistoryContext(user)
+                        + buildRecentOrderStatusContext(user)
+                        + buildRecentSlugsContext(recentSlugs, snapshot);
+
+                send(emitter, aborted, "transcript", Map.of("text", userText));
+
+                SentenceChunker chunker = new SentenceChunker();
+                StringBuilder fullText = new StringBuilder();
+                int[] sentenceCount = {0};
+                long[] firstChunkMs = {-1};
+                llmClient.streamPlainTextReply(userText, history, promptContext, delta -> {
+                    if (aborted[0]) {
+                        return;
+                    }
+                    fullText.append(delta);
+                    for (String sentence : chunker.append(delta)) {
+                        emitSentence(emitter, aborted, sentenceCount, firstChunkMs, startNanos,
+                                sentence, includeAudio);
+                    }
+                });
+                String tail = chunker.flush();
+                if (tail != null && !aborted[0]) {
+                    emitSentence(emitter, aborted, sentenceCount, firstChunkMs, startNanos,
+                            tail, includeAudio);
+                }
+                Map<String, Object> done = new LinkedHashMap<>();
+                done.put("fullText", fullText.toString().trim());
+                done.put("sentenceCount", sentenceCount[0]);
+                done.put("firstChunkMs", firstChunkMs[0] < 0 ? 0L : firstChunkMs[0]);
+                send(emitter, aborted, "done", done);
+                completeQuietly(emitter);
+            } catch (AppException ex) {
+                if (!aborted[0]) {
+                    emitError(emitter, aborted, ex.getCode(), ex.getMessage());
+                }
+            } catch (RuntimeException ex) {
+                if (!aborted[0]) {
+                    log.warn("Voice stream lỗi: {}", ex.getMessage());
+                    emitError(emitter, aborted, "LLM_UNAVAILABLE",
+                            "Trợ lý đang tạm thời bận. Vui lòng thử lại sau.");
+                }
+            }
+        });
+    }
+
+    private void emitSentence(
+            SseEmitter emitter,
+            boolean[] aborted,
+            int[] sentenceCount,
+            long[] firstChunkMs,
+            long startNanos,
+            String rawSentence,
+            boolean includeAudio
+    ) {
+        String text = rawSentence == null ? "" : rawSentence.trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        int index = sentenceCount[0]++;
+        if (firstChunkMs[0] < 0) {
+            firstChunkMs[0] = (System.nanoTime() - startNanos) / 1_000_000;
+        }
+        send(emitter, aborted, "sentence", Map.of("index", index, "text", text));
+        if (!includeAudio || aborted[0] || !ttsClient.isConfigured()) {
+            return;
+        }
+        String spoken = TtsTextSanitizer.sanitizeForTts(text);
+        if (spoken.isEmpty()) {
+            return;
+        }
+        try {
+            StreamingResponseBody body = ttsClient.synthesize(spoken);
+            if (body == null) {
+                return;
+            }
+            ByteArrayOutputStream audio = new ByteArrayOutputStream();
+            body.writeTo(audio);
+            if (audio.size() > 0) {
+                send(emitter, aborted, "audio", Map.of(
+                        "index", index,
+                        "mimeType", "audio/mpeg",
+                        "base64", Base64.getEncoder().encodeToString(audio.toByteArray())));
+            }
+        } catch (Exception ex) {
+            log.warn("TTS câu {} lỗi, bỏ qua audio: {}", index, ex.getMessage());
+        }
+    }
+
+    private void emitError(SseEmitter emitter, boolean[] aborted, String code, String message) {
+        if (!aborted[0]) {
+            try {
+                send(emitter, aborted, "error", Map.of(
+                        "code", code == null ? "LLM_UNAVAILABLE" : code,
+                        "message", message == null ? "" : message));
+            } catch (RuntimeException ignored) {
+                // client already gone
+            }
+        }
+        completeQuietly(emitter);
+    }
+
+    private static void send(SseEmitter emitter, boolean[] aborted, String event, Object data) {
+        if (aborted[0]) {
+            return;
+        }
+        try {
+            emitter.send(SseEmitter.event()
+                    .name(event)
+                    .data(data, MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException ex) {
+            aborted[0] = true;
+            throw new UncheckedIOException(new IOException("SSE client disconnected", ex));
+        }
+    }
+
+    private static void completeQuietly(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (RuntimeException ignored) {
+            // already completed or timed out
+        }
     }
 
     public VoiceTurnResult processImage(

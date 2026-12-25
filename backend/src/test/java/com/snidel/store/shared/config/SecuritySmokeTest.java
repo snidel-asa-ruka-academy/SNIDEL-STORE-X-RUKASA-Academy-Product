@@ -87,6 +87,11 @@ class SecuritySmokeTest {
         String guestOrderActions() {
             return "guest-ok";
         }
+
+        @PostMapping("/api/v1/voice/chat-stream")
+        String voiceChatStream() {
+            return "stream-ok";
+        }
     }
 
     @Test
@@ -176,5 +181,18 @@ class SecuritySmokeTest {
                     .andExpect(status().isOk())
                     .andExpect(content().string("guest-ok"));
         }
+    }
+
+    @Test
+    void voiceChatStream_withoutToken_isPublicNot401Or403() throws Exception {
+        mockMvc.perform(post("/api/v1/voice/chat-stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(result -> {
+                    int status = result.getResponse().getStatus();
+                    if (status == 401 || status == 403) {
+                        throw new AssertionError("Expected public access but got " + status);
+                    }
+                });
     }
 }
