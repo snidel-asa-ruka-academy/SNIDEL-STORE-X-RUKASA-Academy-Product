@@ -63,6 +63,7 @@ export default function RootLayout() {
             <Stack.Screen name="voice-stylist" />
             <Stack.Screen name="qr-scanner" options={{ presentation: "modal" }} />
             <Stack.Screen name="my-select" />
+            <Stack.Screen name="wishlist" />
             <Stack.Screen
               name="+not-found"
               options={{ headerShown: true, title: "Không tìm thấy trang" }}

@@ -194,6 +194,7 @@ export interface PlaceOrderRequest {
   shippingAddress?: string | null;
   paymentMethod: PaymentMethod;
   note?: string | null;
+  voucherCode?: string | null;
 }
 
 export interface GuestOrderItemInput {

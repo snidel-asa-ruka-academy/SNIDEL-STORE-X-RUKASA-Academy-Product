@@ -6,6 +6,7 @@ import {
   Bell,
   BookOpen,
   ChevronRight,
+  Heart,
   KeyRound,
   MapPin,
   QrCode,
@@ -125,6 +126,11 @@ export default function ProfileScreen() {
       label: "Tủ đồ số (Digital Closet)",
       icon: <Shirt size={18} color={colors.textPrimary} strokeWidth={1.8} />,
       onPress: () => router.push("/closet"),
+    },
+    {
+      label: "Sản phẩm yêu thích",
+      icon: <Heart size={18} color={colors.textPrimary} strokeWidth={1.8} />,
+      onPress: () => router.push("/wishlist" as Href),
     },
     {
       label: "My Select (Lookbook của tôi)",

@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { MapPin } from "lucide-react-native";
+import { MapPin, TicketPercent } from "lucide-react-native";
 import {
   Badge,
   Button,
+  Chip,
   DashedDivider,
   LabeledInput,
   StateView,
@@ -17,6 +18,11 @@ import {
   useCheckoutSessionStore,
   usePlaceOrderMutation,
 } from "@/features/orders";
+import {
+  resolveVoucherErrorMessage,
+  useActiveVouchersQuery,
+  useVoucherPreviewQuery,
+} from "@/features/voucher";
 import { formatVnd } from "@/lib/format";
 import { generateIdempotencyKey } from "@/lib/idempotency";
 import type { PaymentMethod } from "@/types/api";
@@ -41,6 +47,8 @@ export default function CheckoutScreen() {
   const [shippingAddress, setShippingAddress] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("SEPAY");
   const [note, setNote] = useState("");
+  const [voucherInput, setVoucherInput] = useState("");
+  const [appliedCode, setAppliedCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const addresses = addressesQuery.data ?? [];
@@ -55,12 +63,61 @@ export default function CheckoutScreen() {
   const cart = cartQuery.data;
   const subtotal = cart?.subtotal ?? 0;
   const shippingFee = subtotal >= 2000000 || subtotal === 0 ? 0 : 30000;
-  const totalAmount = subtotal + shippingFee;
+
+  const activeVouchersQuery = useActiveVouchersQuery(
+    subtotal,
+    Boolean(profile) && (cart?.items.length ?? 0) > 0,
+  );
+  const activeVouchers = activeVouchersQuery.data ?? [];
+  const previewQuery = useVoucherPreviewQuery(
+    appliedCode ?? "",
+    subtotal,
+    shippingFee,
+    Boolean(profile) && Boolean(appliedCode),
+  );
+  const preview = previewQuery.data;
+  const previewValid = Boolean(appliedCode) && preview?.valid === true;
+  const discountAmount = preview?.valid ? preview.discountAmount : 0;
+  const shippingDiscount = preview?.valid ? preview.shippingDiscount : 0;
+  const totalAmount = Math.max(
+    0,
+    subtotal + shippingFee - discountAmount - shippingDiscount,
+  );
+
+  const handleApplyVoucher = () => {
+    const code = voucherInput.trim().toUpperCase();
+    if (!code) {
+      setAppliedCode(null);
+      return;
+    }
+    setVoucherInput(code);
+    if (code === appliedCode) {
+      void previewQuery.refetch();
+    }
+    setAppliedCode(code);
+  };
+
+  const handleSelectVoucher = (code: string) => {
+    setVoucherInput(code);
+    if (code === appliedCode) {
+      void previewQuery.refetch();
+    }
+    setAppliedCode(code);
+  };
+
+  const handleClearVoucher = () => {
+    setVoucherInput("");
+    setAppliedCode(null);
+  };
 
   const handlePlaceOrder = async () => {
     setErrorMessage(null);
     if (!cart || cart.items.length === 0) {
       setErrorMessage("Giỏ hàng đang trống. Vui lòng thêm sản phẩm trước khi đặt.");
+      return;
+    }
+    if (appliedCode && previewQuery.isLoading) {
+      setErrorMessage("Đang kiểm tra mã giảm giá. Vui lòng đợi trong giây lát.");
       return;
     }
 
@@ -76,6 +133,7 @@ export default function CheckoutScreen() {
     }
 
     try {
+      const voucherCode = previewValid && preview ? preview.code : null;
       const res = await placeOrderMutation.mutateAsync({
         body: shouldSendManual
           ? {
@@ -84,11 +142,13 @@ export default function CheckoutScreen() {
               shippingAddress: shippingAddress.trim(),
               paymentMethod,
               note: note.trim() ? note.trim() : null,
+              voucherCode,
             }
           : {
               addressId: selectedAddressId,
               paymentMethod,
               note: note.trim() ? note.trim() : null,
+              voucherCode,
             },
         idempotencyKey: idempotencyKeyRef.current,
       });
@@ -105,11 +165,18 @@ export default function CheckoutScreen() {
         router.replace("/order-success");
       }
     } catch (error) {
-      setErrorMessage(
-        isApiError(error)
-          ? error.detail
-          : "Không thể tạo đơn hàng. Vui lòng thử lại.",
-      );
+      if (
+        isApiError(error) &&
+        (error.field === "voucherCode" || error.code?.startsWith("VOUCHER_"))
+      ) {
+        setErrorMessage(resolveVoucherErrorMessage(error));
+      } else {
+        setErrorMessage(
+          isApiError(error)
+            ? error.detail
+            : "Không thể tạo đơn hàng. Vui lòng thử lại.",
+        );
+      }
     }
   };
 
@@ -372,6 +439,148 @@ export default function CheckoutScreen() {
             })}
           </View>
 
+          <View
+            style={{
+              backgroundColor: "#FFFFFF",
+              borderRadius: 24,
+              borderWidth: 1,
+              borderColor: colors.border,
+              padding: 16,
+              gap: 12,
+            }}
+          >
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center gap-2">
+                <TicketPercent size={16} color={colors.charcoal} />
+                <Text className="font-display text-base text-charcoal">
+                  Mã giảm giá
+                </Text>
+              </View>
+              {appliedCode ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Bỏ mã giảm giá"
+                  onPress={handleClearVoucher}
+                  style={{ minHeight: 36, justifyContent: "center" }}
+                >
+                  <Text className="font-sans text-xs text-mocha underline">
+                    Bỏ mã
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            <LabeledInput
+              label="Nhập mã ưu đãi"
+              value={voucherInput}
+              onChangeText={(text) => setVoucherInput(text.toUpperCase())}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              placeholder="Nhập mã giảm giá"
+              returnKeyType="done"
+              onSubmitEditing={handleApplyVoucher}
+              rightElement={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Áp dụng mã giảm giá"
+                  onPress={handleApplyVoucher}
+                  style={{ minHeight: 36, justifyContent: "center" }}
+                >
+                  <Text className="font-sans text-xs text-charcoal underline">
+                    Áp dụng
+                  </Text>
+                </Pressable>
+              }
+            />
+
+            {activeVouchersQuery.isLoading ? (
+              <Text className="font-sans text-xs text-mocha">
+                Đang tải mã giảm giá...
+              </Text>
+            ) : activeVouchersQuery.isError ? (
+              <Text className="font-sans text-xs text-mocha">
+                Không tải được danh sách mã giảm giá.
+              </Text>
+            ) : activeVouchers.length === 0 ? (
+              <Text className="font-sans text-xs text-mocha">
+                Hiện chưa có mã giảm giá khả dụng.
+              </Text>
+            ) : (
+              <View className="flex-row flex-wrap gap-2">
+                {activeVouchers.map((voucher) => (
+                  <Chip
+                    key={voucher.id}
+                    label={voucher.code}
+                    active={appliedCode === voucher.code}
+                    dotColor={voucher.eligible ? colors.success : colors.greige}
+                    onPress={() => handleSelectVoucher(voucher.code)}
+                  />
+                ))}
+              </View>
+            )}
+
+            {appliedCode ? (
+              previewQuery.isLoading ? (
+                <Text className="font-sans text-xs text-mocha">
+                  Đang kiểm tra mã giảm giá...
+                </Text>
+              ) : previewQuery.isError ? (
+                <View
+                  style={{
+                    borderRadius: 14,
+                    backgroundColor: "#FDF2F3",
+                    borderWidth: 1,
+                    borderColor: colors.error,
+                    padding: 10,
+                  }}
+                >
+                  <Text className="font-sans text-xs leading-5 text-danger">
+                    {resolveVoucherErrorMessage(previewQuery.error)}
+                  </Text>
+                </View>
+              ) : preview ? (
+                preview.valid ? (
+                  <View
+                    style={{
+                      borderRadius: 14,
+                      backgroundColor: colors.cream,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      padding: 10,
+                      gap: 4,
+                    }}
+                  >
+                    <Text className="font-sans text-xs text-success">
+                      {preview.discountAmount > 0
+                        ? `Đã áp dụng ${preview.code}: giảm ${formatVnd(preview.discountAmount)}`
+                        : `Đã áp dụng ${preview.code}: miễn phí vận chuyển ${formatVnd(preview.shippingDiscount)}`}
+                    </Text>
+                    <Text className="font-sans text-xs text-mocha">
+                      {preview.title}
+                    </Text>
+                  </View>
+                ) : (
+                  <View
+                    style={{
+                      borderRadius: 14,
+                      backgroundColor: colors.cream,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      padding: 10,
+                    }}
+                  >
+                    <Text className="font-sans text-xs leading-5 text-danger">
+                      {preview.reason ??
+                        (preview.shortfall > 0
+                          ? `Cần thêm ${formatVnd(preview.shortfall)} để sử dụng mã này.`
+                          : "Mã giảm giá không áp dụng được cho đơn hàng này.")}
+                    </Text>
+                  </View>
+                )
+              ) : null
+            ) : null}
+          </View>
+
           <LabeledInput
             label="Ghi chú đơn hàng"
             value={note}
@@ -419,6 +628,26 @@ export default function CheckoutScreen() {
                 {shippingFee === 0 ? "Miễn phí" : formatVnd(shippingFee)}
               </Text>
             </View>
+            {discountAmount > 0 ? (
+              <View className="flex-row justify-between">
+                <Text className="font-sans text-sm text-mocha">
+                  Giảm giá voucher{preview?.code ? ` (${preview.code})` : ""}
+                </Text>
+                <Text className="font-sans text-sm text-success">
+                  -{formatVnd(discountAmount)}
+                </Text>
+              </View>
+            ) : null}
+            {shippingDiscount > 0 ? (
+              <View className="flex-row justify-between">
+                <Text className="font-sans text-sm text-mocha">
+                  Miễn phí vận chuyển{preview?.code ? ` (${preview.code})` : ""}
+                </Text>
+                <Text className="font-sans text-sm text-success">
+                  -{formatVnd(shippingDiscount)}
+                </Text>
+              </View>
+            ) : null}
             <DashedDivider verticalMargin={4} />
             <View className="flex-row items-center justify-between">
               <Text className="font-display text-lg text-charcoal">Tổng thanh toán</Text>

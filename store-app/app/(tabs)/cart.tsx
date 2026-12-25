@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Trash2 } from "lucide-react-native";
+import { TicketPercent, Trash2 } from "lucide-react-native";
 import {
   Badge,
   Button,
@@ -27,6 +27,10 @@ import {
   resolveProductTone,
   useProductsQuery,
 } from "@/features/catalog";
+import {
+  pickTeaserVoucher,
+  useActiveVouchersQuery,
+} from "@/features/voucher";
 import { formatVnd } from "@/lib/format";
 import { isApiError } from "@/types/problemDetail";
 import { colors } from "@/theme";
@@ -106,6 +110,9 @@ export default function CartScreen() {
 
   const shippingFee = subtotal >= 2000000 || subtotal === 0 ? 0 : 30000;
   const totalAmount = subtotal + shippingFee;
+
+  const vouchersQuery = useActiveVouchersQuery(subtotal, rows.length > 0);
+  const teaserVoucher = pickTeaserVoucher(vouchersQuery.data ?? []);
 
   const handleUpdateQty = async (row: UnifiedCartRow, qty: number) => {
     setActionError(null);
@@ -212,6 +219,59 @@ export default function CartScreen() {
 
           {subtotal >= 2000000 ? (
             <Badge label="Miễn phí vận chuyển cho đơn từ 2.000.000 ₫" tone="mint" />
+          ) : null}
+
+          {rows.length > 0 && vouchersQuery.isLoading ? (
+            <View
+              style={{
+                borderRadius: 16,
+                backgroundColor: colors.cream,
+                borderWidth: 1,
+                borderColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+              }}
+            >
+              <Text className="font-sans text-xs text-mocha">
+                Đang tìm ưu đãi phù hợp...
+              </Text>
+            </View>
+          ) : teaserVoucher ? (
+            <View
+              accessible
+              accessibilityLabel={
+                teaserVoucher.eligible
+                  ? `Ưu đãi khả dụng: ${teaserVoucher.title}`
+                  : `Thêm ${formatVnd(teaserVoucher.shortfall)} để dùng mã ${teaserVoucher.code}`
+              }
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                borderRadius: 16,
+                backgroundColor: colors.cream,
+                borderWidth: 1,
+                borderColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+              }}
+            >
+              <TicketPercent size={18} color={colors.charcoal} strokeWidth={1.75} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text className="font-sans text-xs text-charcoal" numberOfLines={1}>
+                  {teaserVoucher.eligible
+                    ? teaserVoucher.title
+                    : `Thêm ${formatVnd(teaserVoucher.shortfall)} để dùng mã ${teaserVoucher.code}`}
+                </Text>
+                <Text className="font-sans text-xs text-mocha" numberOfLines={1}>
+                  {teaserVoucher.eligible
+                    ? teaserVoucher.discountType === "FREESHIP" || teaserVoucher.estimatedDiscount <= 0
+                      ? `Mã ${teaserVoucher.code} · Miễn phí vận chuyển`
+                      : `Mã ${teaserVoucher.code} · Giảm ${formatVnd(teaserVoucher.estimatedDiscount)}`
+                    : teaserVoucher.title}
+                </Text>
+              </View>
+            </View>
           ) : null}
 
           {actionError ? (
