@@ -7,6 +7,9 @@ import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
 import com.snidel.store.shared.dto.PageMeta;
 import com.snidel.store.shared.dto.PageResponse;
+import com.snidel.store.voucher.api.VoucherApi;
+import com.snidel.store.voucher.api.VoucherSummary;
+import com.snidel.store.voucher.domain.DiscountType;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -57,7 +60,8 @@ class VoiceCatalogContextServiceTest {
 
         assertThat(snapshot.promptContext()).contains("[slug: ao-tweed-greige]");
         assertThat(snapshot.promptContext()).contains("Greige/M (id=101, tồn=5)");
-        assertThat(snapshot.promptContext()).doesNotContain("Ivory/S");
+        assertThat(snapshot.promptContext())
+                .contains("Ivory/S [HẾT HÀNG - hỗ trợ Restock Alert trên trang sản phẩm]");
         assertThat(snapshot.promptContext()).doesNotContain("Black/L");
         assertThat(snapshot.productsBySlug()).containsKey("ao-tweed-greige");
         assertThat(snapshot.variantsBySlug().get("ao-tweed-greige")).hasSize(2);
@@ -95,6 +99,65 @@ class VoiceCatalogContextServiceTest {
         assertThat(snapshot.productsBySlug()).isEmpty();
         assertThat(snapshot.variantsBySlug()).isEmpty();
         assertThat(snapshot.promptContext()).contains("Hướng dẫn bảo quản theo chất liệu");
+    }
+
+    @Test
+    void bestVoucherHint_picksHighestDiscountAndReportsShortfall() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        VoucherApi voucherApi = mock(VoucherApi.class);
+        when(voucherApi.listActiveVouchers()).thenReturn(List.of(
+                new VoucherSummary("WELCOME10", "Giảm 10%", DiscountType.PERCENT,
+                        new BigDecimal("10"), new BigDecimal("300000"), BigDecimal.ZERO),
+                new VoucherSummary("SNIDEL200", "Giảm 200k", DiscountType.FIXED,
+                        new BigDecimal("200000"), null, new BigDecimal("2000000")),
+                new VoucherSummary("SNIDEL500", "Giảm 500k", DiscountType.FIXED,
+                        new BigDecimal("500000"), null, new BigDecimal("2000000")),
+                new VoucherSummary("FREESHIP", "Freeship", DiscountType.FREESHIP,
+                        BigDecimal.ZERO, null, new BigDecimal("1000000"))
+        ));
+        VoiceCatalogContextService service = new VoiceCatalogContextService(catalogApi, voucherApi);
+
+        String under2m = service.bestVoucherHint(new BigDecimal("1500000"));
+        assertThat(under2m).contains("WELCOME10");
+        assertThat(under2m).contains("SNIDEL200 thiếu 500.000 VND");
+
+        String over2m = service.bestVoucherHint(new BigDecimal("2500000"));
+        assertThat(over2m).contains("SNIDEL500").doesNotContain("thiếu");
+
+        assertThat(service.bestVoucherHint(new BigDecimal("500000")))
+                .contains("WELCOME10")
+                .contains("SNIDEL200 thiếu 1.500.000 VND");
+
+        String general = service.bestVoucherHint(null);
+        assertThat(general).contains("Cách chọn voucher tốt nhất")
+                .doesNotContain("Gợi ý voucher tốt nhất cho đơn");
+    }
+
+    @Test
+    void bestVoucherHint_emptyWithoutVoucherApiOrActiveVouchers() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        assertThat(new VoiceCatalogContextService(catalogApi).bestVoucherHint(new BigDecimal("1000000")))
+                .isEmpty();
+        VoucherApi voucherApi = mock(VoucherApi.class);
+        when(voucherApi.listActiveVouchers()).thenReturn(List.of());
+        assertThat(new VoiceCatalogContextService(catalogApi, voucherApi)
+                .bestVoucherHint(new BigDecimal("1000000"))).isEmpty();
+    }
+
+    @Test
+    void buildSnapshot_appendsBestVoucherHintToContext() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        when(catalogApi.listAdminProducts(any())).thenReturn(new PageResponse<>(
+                List.of(), new PageMeta(0, 20, 0, 0, false)));
+        VoucherApi voucherApi = mock(VoucherApi.class);
+        when(voucherApi.listActiveVouchers()).thenReturn(List.of(
+                new VoucherSummary("WELCOME10", "Giảm 10%", DiscountType.PERCENT,
+                        new BigDecimal("10"), new BigDecimal("300000"), BigDecimal.ZERO)));
+        VoiceCatalogContextService service = new VoiceCatalogContextService(catalogApi, voucherApi);
+
+        assertThat(service.buildCatalogContext("1023"))
+                .contains("WELCOME10")
+                .contains("Cách chọn voucher tốt nhất");
     }
 
     @Test

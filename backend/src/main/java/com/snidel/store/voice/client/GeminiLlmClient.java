@@ -804,6 +804,12 @@ public class GeminiLlmClient {
                 + "Trong mọi trường hợp còn lại đặt actionType là NONE. "
                 + "Chỉ nhắc tới sản phẩm, giá và tình trạng còn hàng lấy từ danh sách thật bên dưới, không bịa thêm sản phẩm, biến thể, tồn kho hay giá. "
                 + "Nếu ngữ cảnh có lịch sử mua hàng gần nhất, chỉ dùng để tham khảo gu và size; tuyệt đối không nhắc lại hay suy diễn thông tin cá nhân, đơn hàng, email, số điện thoại hay địa chỉ. "
+                + "Nếu khách muốn mua hoặc chọn size/màu đang hết hàng (biến thể ghi [HẾT HÀNG - hỗ trợ Restock Alert trên trang sản phẩm]), "
+                + "tuyệt đối không hướng dẫn thêm trực tiếp vào giỏ; hãy nói rõ size/màu đó tạm hết, mời khách bật Restock Alert trên trang sản phẩm "
+                + "và gợi ý size hoặc màu khác còn hàng; chỉ đặt ADD_TO_CART khi biến thể còn hàng. "
+                + "Khi khách nêu ngân sách hoặc hỏi voucher/thanh toán, hãy dùng phần tính voucher tốt nhất trong ngữ cảnh để đề xuất mã giảm tốt nhất "
+                + "và nêu rõ còn thiếu bao nhiêu VND để đạt đơn tối thiểu (ví dụ SNIDEL200, FREESHIP); không bịa mã ngoài danh sách. "
+                + "Khi khách muốn chia sẻ lookbook/outfit của mình, mời khách ghé trang /my-select; khi cần theo dõi đơn hàng, hướng khách tới trang /lookup. "
                 + "Nếu khách hỏi ngoài thời trang, hãy nhẹ nhàng kéo lại chủ đề váy, áo và phụ kiện SNIDEL. "
                 + "Ngữ cảnh sản phẩm thật:\n" + catalogContext;
     }

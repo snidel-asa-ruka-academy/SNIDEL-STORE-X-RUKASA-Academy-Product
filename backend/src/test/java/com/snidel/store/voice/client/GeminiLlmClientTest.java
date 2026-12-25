@@ -190,6 +190,11 @@ class GeminiLlmClientTest {
         assertThat(prompt).contains("thông tin cá nhân");
         assertThat(prompt).contains("NONE");
         assertThat(prompt).contains("không bao giờ đọc slug");
+        assertThat(prompt).contains("Restock Alert");
+        assertThat(prompt).contains("/my-select");
+        assertThat(prompt).contains("/lookup");
+        assertThat(prompt).contains("voucher tốt nhất");
+        assertThat(prompt).contains("SNIDEL200");
     }
 
     @Test

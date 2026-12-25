@@ -28,6 +28,8 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -71,7 +73,7 @@ class CatalogControllerTest {
                 )),
                 new PageMeta(0, 12, 1, 1, false)
         );
-        when(catalogService.listPublicProducts(any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
+        when(catalogService.listPublicProducts(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenReturn(page);
 
         mockMvc.perform(get("/api/v1/products")
@@ -84,8 +86,22 @@ class CatalogControllerTest {
     }
 
     @Test
+    void listPublicProducts_withVariantSize_passesParamToService() throws Exception {
+        PageResponse<ProductSummaryResponse> page = new PageResponse<>(List.of(), new PageMeta(0, 12, 0, 0, false));
+        when(catalogService.listPublicProducts(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
+                .thenReturn(page);
+
+        mockMvc.perform(get("/api/v1/products").param("variantSize", "S"))
+                .andExpect(status().isOk());
+
+        verify(catalogService).listPublicProducts(
+                any(), any(), any(), any(), any(), any(), eq("S"), anyInt(), anyInt(), any()
+        );
+    }
+
+    @Test
     void listPublicProducts_invalidPriceRange_returns400ProblemDetail() throws Exception {
-        when(catalogService.listPublicProducts(any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
+        when(catalogService.listPublicProducts(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), any()))
                 .thenThrow(new BadRequestException("INVALID_PRICE_RANGE", "Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu.", "maxPrice"));
 
         mockMvc.perform(get("/api/v1/products")

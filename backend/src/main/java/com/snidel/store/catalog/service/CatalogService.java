@@ -83,6 +83,7 @@ public class CatalogService implements CatalogApi {
             EditLabel editLabel,
             BigDecimal minPrice,
             BigDecimal maxPrice,
+            String variantSize,
             int page,
             int size,
             String sort
@@ -97,6 +98,10 @@ public class CatalogService implements CatalogApi {
 
         String qNormalized = normalizeBlank(q);
         String qPattern = qNormalized != null ? "%" + qNormalized.toLowerCase(Locale.ROOT) + "%" : null;
+        String variantSizeNormalized = normalizeBlank(variantSize);
+        if (variantSizeNormalized != null) {
+            variantSizeNormalized = variantSizeNormalized.toUpperCase(Locale.ROOT);
+        }
         Pageable pageable = PageRequest.of(
                 Math.max(page, 0),
                 Math.min(Math.max(size, 1), 50),
@@ -111,6 +116,7 @@ public class CatalogService implements CatalogApi {
                 editLabel,
                 minPrice,
                 maxPrice,
+                variantSizeNormalized,
                 pageable
         );
         return hydrateProductSummaries(rows);

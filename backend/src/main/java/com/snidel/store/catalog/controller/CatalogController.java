@@ -36,12 +36,13 @@ public class CatalogController {
             @RequestParam(required = false) EditLabel editLabel,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(required = false) String variantSize,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size,
             @RequestParam(defaultValue = "createdAt,desc") String sort
     ) {
         return catalogService.listPublicProducts(
-                q, categorySlug, editionCode, editLabel, minPrice, maxPrice, page, size, sort
+                q, categorySlug, editionCode, editLabel, minPrice, maxPrice, variantSize, page, size, sort
         );
     }
 

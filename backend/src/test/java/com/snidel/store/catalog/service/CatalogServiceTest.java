@@ -73,7 +73,7 @@ class CatalogServiceTest {
                 "1023", EditLabel.ASA_EDIT, BigDecimal.valueOf(2890000), CatalogStatus.ACTIVE
         );
         Page<ProductListRow> page = new PageImpl<>(List.of(row1, row2), PageRequest.of(0, 12), 2);
-        when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), any()))
+        when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(page);
         when(variantRepository.sumStockByProductIds(List.of(1L, 2L), CatalogStatus.ACTIVE))
                 .thenReturn(List.<Object[]>of(new Object[]{1L, 7L}));
@@ -84,7 +84,7 @@ class CatalogServiceTest {
 
         PageResponse<ProductSummaryResponse> result = catalogService.listPublicProducts(
                 "napoleon", "outerwear", "1023", EditLabel.DUO_EDIT,
-                BigDecimal.valueOf(1000000), BigDecimal.valueOf(5000000), 0, 12, "basePrice,asc"
+                BigDecimal.valueOf(1000000), BigDecimal.valueOf(5000000), null, 0, 12, "basePrice,asc"
         );
 
         assertThat(result.items()).hasSize(2);
@@ -99,11 +99,11 @@ class CatalogServiceTest {
 
     @Test
     void listPublicProducts_emptyPage_skipsBatchHydrationQueries() {
-        when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), any()))
+        when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(Page.empty(PageRequest.of(0, 12)));
 
         PageResponse<ProductSummaryResponse> result = catalogService.listPublicProducts(
-                null, null, null, null, null, null, 0, 12, null
+                null, null, null, null, null, null, null, 0, 12, null
         );
 
         assertThat(result.items()).isEmpty();
@@ -111,10 +111,38 @@ class CatalogServiceTest {
     }
 
     @Test
+    void listPublicProducts_variantSizeNormalizedAndPassedToRepository() {
+        when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), eq("S"), any()))
+                .thenReturn(Page.empty(PageRequest.of(0, 12)));
+
+        catalogService.listPublicProducts(
+                null, null, null, null, null, null, " s ", 0, 12, null
+        );
+
+        verify(productRepository).findPublicProducts(
+                eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), eq("S"), any()
+        );
+    }
+
+    @Test
+    void listPublicProducts_blankVariantSize_ignored() {
+        when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), eq(null), any()))
+                .thenReturn(Page.empty(PageRequest.of(0, 12)));
+
+        catalogService.listPublicProducts(
+                null, null, null, null, null, null, "   ", 0, 12, null
+        );
+
+        verify(productRepository).findPublicProducts(
+                eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), eq(null), any()
+        );
+    }
+
+    @Test
     void listPublicProducts_minPriceGreaterThanMaxPrice_throwsBadRequest() {
         assertThatThrownBy(() -> catalogService.listPublicProducts(
                 null, null, null, null,
-                BigDecimal.valueOf(3000000), BigDecimal.valueOf(1000000), 0, 12, null
+                BigDecimal.valueOf(3000000), BigDecimal.valueOf(1000000), null, 0, 12, null
         )).isInstanceOf(BadRequestException.class);
     }
 

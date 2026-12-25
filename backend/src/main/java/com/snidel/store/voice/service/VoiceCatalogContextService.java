@@ -18,6 +18,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -148,14 +149,21 @@ public class VoiceCatalogContextService {
                     builder.append(" | Ưu tiên nhắc tới sản phẩm này vì khớp bộ sưu tập đang xem.");
                 }
                 List<String> inStockVariantTexts = new ArrayList<>();
+                List<String> outOfStockVariantTexts = new ArrayList<>();
                 for (ProductVariantResponse variant : variants) {
                     if (variant.stock() > 0) {
                         inStockVariantTexts.add(variant.colorName() + "/" + variant.size()
                                 + " (id=" + variant.id() + ", tồn=" + variant.stock() + ")");
+                    } else {
+                        outOfStockVariantTexts.add(variant.colorName() + "/" + variant.size()
+                                + " [HẾT HÀNG - hỗ trợ Restock Alert trên trang sản phẩm]");
                     }
                 }
                 if (!inStockVariantTexts.isEmpty()) {
                     builder.append(" | Biến thể còn hàng: ").append(String.join("; ", inStockVariantTexts));
+                }
+                if (!outOfStockVariantTexts.isEmpty()) {
+                    builder.append(" | Biến thể hết hàng: ").append(String.join("; ", outOfStockVariantTexts));
                 }
                 String reviewSummary = product.slug() != null ? reviewSummaries.get(product.slug().trim()) : null;
                 if (reviewSummary != null && !reviewSummary.isBlank()) {
@@ -208,30 +216,98 @@ public class VoiceCatalogContextService {
     }
 
     private String voucherSection() {
-        if (voucherApi == null) {
+        List<VoucherSummary> vouchers = loadActiveVouchers();
+        if (vouchers.isEmpty()) {
             return "";
+        }
+        NumberFormat vnd = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
+        StringBuilder builder = new StringBuilder();
+        builder.append("Mã giảm giá đang hoạt động (chỉ được nhắc các mã này, không bịa thêm mã; ")
+                .append("có thể gợi ý khách ghép thêm sản phẩm để đạt giá trị tối thiểu):");
+        for (VoucherSummary voucher : vouchers) {
+            builder.append(System.lineSeparator()).append("- ").append(voucher.code());
+            builder.append(" — ").append(describeDiscount(voucher, vnd));
+            if (voucher.minOrderAmount() != null && voucher.minOrderAmount().compareTo(BigDecimal.ZERO) > 0) {
+                builder.append(", đơn tối thiểu ").append(vnd.format(voucher.minOrderAmount())).append(" VND");
+            }
+        }
+        builder.append(System.lineSeparator()).append("- ").append(bestVoucherHint(null));
+        builder.append(System.lineSeparator()).append(System.lineSeparator());
+        return builder.toString();
+    }
+
+    /**
+     * Deterministic best-voucher calculation for a given order amount/budget.
+     * Returns an empty string when no active voucher is available.
+     */
+    public String bestVoucherHint(BigDecimal orderAmount) {
+        List<VoucherSummary> vouchers = loadActiveVouchers();
+        if (vouchers.isEmpty()) {
+            return "";
+        }
+        NumberFormat vnd = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
+        if (orderAmount == null || orderAmount.signum() <= 0) {
+            return "Cách chọn voucher tốt nhất: so sánh số tiền giảm thực tế theo giá trị đơn — mã PERCENT giảm theo % (tối đa bằng mức giảm tối đa), mã FIXED chỉ dùng khi đơn đạt mức tối thiểu, mã FREESHIP dùng khi đơn đạt mức tối thiểu; nếu chưa đạt mức tối thiểu, nêu rõ còn thiếu bao nhiêu VND để khách cân nhắc thêm sản phẩm.";
+        }
+        VoucherSummary best = null;
+        BigDecimal bestDiscount = BigDecimal.ZERO;
+        List<String> gaps = new ArrayList<>();
+        for (VoucherSummary voucher : vouchers) {
+            BigDecimal minOrder = voucher.minOrderAmount() == null
+                    ? BigDecimal.ZERO : voucher.minOrderAmount();
+            if (orderAmount.compareTo(minOrder) < 0) {
+                gaps.add(voucher.code() + " thiếu " + vnd.format(minOrder.subtract(orderAmount)) + " VND");
+                continue;
+            }
+            BigDecimal discount = discountFor(voucher, orderAmount);
+            if (best == null || discount.compareTo(bestDiscount) > 0) {
+                best = voucher;
+                bestDiscount = discount;
+            }
+        }
+        StringBuilder builder = new StringBuilder("Gợi ý voucher tốt nhất cho đơn/ngân sách ")
+                .append(vnd.format(orderAmount)).append(" VND: ");
+        if (best == null) {
+            builder.append("chưa mã nào đạt giá trị tối thiểu");
+        } else {
+            builder.append(best.code()).append(" (").append(describeDiscount(best, vnd));
+            if (bestDiscount.signum() > 0) {
+                builder.append(", giảm khoảng ").append(vnd.format(bestDiscount)).append(" VND");
+            }
+            builder.append(")");
+        }
+        if (!gaps.isEmpty()) {
+            builder.append("; mã chưa đủ điều kiện: ").append(String.join(", ", gaps));
+        }
+        return builder.append(".").toString();
+    }
+
+    private BigDecimal discountFor(VoucherSummary voucher, BigDecimal orderAmount) {
+        if (voucher.discountType() == DiscountType.PERCENT) {
+            BigDecimal percent = voucher.discountValue() == null ? BigDecimal.ZERO : voucher.discountValue();
+            BigDecimal discount = orderAmount.multiply(percent).divide(BigDecimal.valueOf(100), 0, RoundingMode.DOWN);
+            if (voucher.maxDiscount() != null && voucher.maxDiscount().signum() > 0
+                    && discount.compareTo(voucher.maxDiscount()) > 0) {
+                discount = voucher.maxDiscount();
+            }
+            return discount;
+        }
+        if (voucher.discountType() == DiscountType.FIXED) {
+            return voucher.discountValue() == null ? BigDecimal.ZERO : voucher.discountValue();
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private List<VoucherSummary> loadActiveVouchers() {
+        if (voucherApi == null) {
+            return List.of();
         }
         try {
             List<VoucherSummary> vouchers = voucherApi.listActiveVouchers();
-            if (vouchers == null || vouchers.isEmpty()) {
-                return "";
-            }
-            NumberFormat vnd = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
-            StringBuilder builder = new StringBuilder();
-            builder.append("Mã giảm giá đang hoạt động (chỉ được nhắc các mã này, không bịa thêm mã; ")
-                    .append("có thể gợi ý khách ghép thêm sản phẩm để đạt giá trị tối thiểu):");
-            for (VoucherSummary voucher : vouchers) {
-                builder.append(System.lineSeparator()).append("- ").append(voucher.code());
-                builder.append(" — ").append(describeDiscount(voucher, vnd));
-                if (voucher.minOrderAmount() != null && voucher.minOrderAmount().compareTo(BigDecimal.ZERO) > 0) {
-                    builder.append(", đơn tối thiểu ").append(vnd.format(voucher.minOrderAmount())).append(" VND");
-                }
-            }
-            builder.append(System.lineSeparator()).append(System.lineSeparator());
-            return builder.toString();
+            return vouchers == null ? List.of() : vouchers;
         } catch (RuntimeException ex) {
             log.warn("Không tải được danh sách voucher cho voice grounding: {}", ex.getMessage());
-            return "";
+            return List.of();
         }
     }
 

@@ -31,6 +31,13 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
               AND (:editLabel IS NULL OR p.editLabel = :editLabel)
               AND (:minPrice IS NULL OR p.basePrice >= :minPrice)
               AND (:maxPrice IS NULL OR p.basePrice <= :maxPrice)
+              AND (:variantSize IS NULL OR EXISTS (
+                  SELECT 1 FROM ProductVariant v
+                  WHERE v.productId = p.id
+                    AND v.status = :activeStatus
+                    AND UPPER(v.size) = :variantSize
+                    AND v.stock > 0
+              ))
             """)
     Page<ProductListRow> findPublicProducts(
             @Param("activeStatus") CatalogStatus activeStatus,
@@ -40,6 +47,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             @Param("editLabel") EditLabel editLabel,
             @Param("minPrice") BigDecimal minPrice,
             @Param("maxPrice") BigDecimal maxPrice,
+            @Param("variantSize") String variantSize,
             Pageable pageable
     );
 
