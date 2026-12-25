@@ -1,9 +1,23 @@
 import { useGuestCartStore } from "@/features/cart";
+import { apiClient } from "@/lib/apiClient";
 import { generateIdempotencyKey } from "@/lib/idempotency";
+import type { UpdateShippingAddressRequest } from "@/types/api";
+import { orderApi } from "./orderApi";
 import { getOrderStatusMeta, getPaymentStatusMeta } from "./orderLabels";
+
+jest.mock("@/lib/apiClient", () => ({
+  apiClient: {
+    get: jest.fn(),
+    post: jest.fn(),
+    patch: jest.fn(),
+  },
+}));
+
+const mockPatch = apiClient.patch as jest.Mock;
 
 describe("Orders, Idempotency & Guest Cart", () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     useGuestCartStore.getState().clear();
   });
 
@@ -63,5 +77,44 @@ describe("Orders, Idempotency & Guest Cart", () => {
 
     useGuestCartStore.getState().removeItem(201);
     expect(useGuestCartStore.getState().items).toHaveLength(0);
+  });
+
+  it("updates shipping address via PATCH with encoded orderCode and payload", async () => {
+    const updatedOrder = { orderCode: "ORD/2026 01&x" };
+    mockPatch.mockResolvedValue(updatedOrder);
+    const payload: UpdateShippingAddressRequest = {
+      recipientName: "Nguyen Van A",
+      recipientPhone: "0901234567",
+      shippingAddress: "123 Le Loi, Quan 1, TP.HCM",
+      note: "Giao gio hanh chinh",
+    };
+
+    await expect(
+      orderApi.updateShippingAddress("ORD/2026 01&x", payload),
+    ).resolves.toBe(updatedOrder);
+
+    expect(mockPatch).toHaveBeenCalledTimes(1);
+    expect(mockPatch).toHaveBeenCalledWith(
+      `/api/v1/orders/${encodeURIComponent("ORD/2026 01&x")}/shipping-address`,
+      payload,
+    );
+    const [url] = mockPatch.mock.calls[0] as [string];
+    expect(url).toBe("/api/v1/orders/ORD%2F2026%2001%26x/shipping-address");
+  });
+
+  it("propagates errors from updateShippingAddress", async () => {
+    const error = { status: 409, code: "ORDER_NOT_EDITABLE", title: "Conflict" };
+    mockPatch.mockRejectedValue(error);
+    const payload: UpdateShippingAddressRequest = {
+      recipientName: "Nguyen Van A",
+      recipientPhone: "0901234567",
+      shippingAddress: "123 Le Loi, Quan 1, TP.HCM",
+    };
+
+    await expect(orderApi.updateShippingAddress("ORD-1", payload)).rejects.toBe(error);
+    expect(mockPatch).toHaveBeenCalledWith(
+      "/api/v1/orders/ORD-1/shipping-address",
+      payload,
+    );
   });
 });

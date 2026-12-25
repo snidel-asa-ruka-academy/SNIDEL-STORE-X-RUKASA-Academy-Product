@@ -1,6 +1,7 @@
 import { apiClient } from "@/lib/apiClient";
 import type { LookbookResponse, CreateLookbookRequest } from "./types";
 import {
+  buildLookbookShareUrl,
   createLookbook,
   deleteLookbook,
   fetchMyLookbooks,
@@ -77,6 +78,27 @@ describe("lookbookApi", () => {
     await expect(deleteLookbook(42)).resolves.toBeUndefined();
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockDelete).toHaveBeenCalledWith("/api/v1/lookbooks/42");
+  });
+
+  it("builds the default share URL on snidel-store-web with encoded slug", () => {
+    const previousLandingUrl = process.env.EXPO_PUBLIC_LANDING_URL;
+    delete process.env.EXPO_PUBLIC_LANDING_URL;
+    try {
+      const url = buildLookbookShareUrl("summer-edit-abc123");
+      expect(url).toBe(
+        "https://snidel-store-web.vercel.app/my-select/summer-edit-abc123",
+      );
+      expect(url).not.toContain("snidel-asa-ruka.vercel.app");
+      expect(buildLookbookShareUrl("summer edit/2026&x")).toBe(
+        "https://snidel-store-web.vercel.app/my-select/summer%20edit%2F2026%26x",
+      );
+    } finally {
+      if (previousLandingUrl === undefined) {
+        delete process.env.EXPO_PUBLIC_LANDING_URL;
+      } else {
+        process.env.EXPO_PUBLIC_LANDING_URL = previousLandingUrl;
+      }
+    }
   });
 
   it("propagates errors from the api client", async () => {
