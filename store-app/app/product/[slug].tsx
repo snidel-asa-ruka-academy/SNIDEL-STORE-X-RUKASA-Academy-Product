@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { ArrowLeft, BellRing, Check, Heart, ShoppingBag, Sparkles } from "lucide-react-native";
+import { ArrowLeft, BellRing, Check, ChevronRight, Heart, QrCode, ShoppingBag, Sparkles } from "lucide-react-native";
 import {
   Badge,
   BottomScrim,
@@ -23,6 +23,7 @@ import {
   formatEditDisplay,
   resolveProductGallery,
   subscribeRestockAlert,
+  useDemandSignalsQuery,
   useProductDetailQuery,
 } from "@/features/catalog";
 import { formatVnd } from "@/lib/format";
@@ -150,6 +151,11 @@ export default function ProductDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug?: string }>();
   const productQuery = useProductDetailQuery(slug);
   const product = productQuery.data;
+  const demandQuery = useDemandSignalsQuery(slug);
+  const demandSignals = demandQuery.data;
+  const showDemandPill =
+    demandSignals != null &&
+    (demandSignals.waitingRestockCount > 0 || demandSignals.wishlistCount > 0);
 
   const profile = useAuthStore((s) => s.profile);
   const cartQuery = useCartQuery(Boolean(profile));
@@ -515,6 +521,14 @@ export default function ProductDetailScreen() {
               {outOfStock ? "Hết hàng" : `Còn ${currentStock} sản phẩm`}
             </Text>
           </View>
+          {showDemandPill && demandSignals ? (
+            <View accessibilityLabel="Nhu cầu sản phẩm" style={styles.demandPill}>
+              <View style={styles.demandDot} />
+              <Text style={styles.demandText}>
+                {demandSignals.waitingRestockCount} người chờ hàng · {demandSignals.wishlistCount} lượt yêu thích
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         <View
@@ -584,6 +598,29 @@ export default function ProductDetailScreen() {
           {activeVariant && activeVariant.stock <= 0 ? <RestockAlertCard variant={activeVariant} /> : null}
 
           <SizeTwinCard slug={product.slug} />
+
+          <View style={styles.quickLinksRow}>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Hộ chiếu sản phẩm (DPP)"
+              onPress={() => router.push("/qr-scanner")}
+              style={styles.quickLink}
+            >
+              <QrCode size={15} color={colors.charcoal} strokeWidth={1.8} />
+              <Text style={styles.quickLinkText}>Hộ chiếu sản phẩm (DPP)</Text>
+              <ChevronRight size={14} color={colors.mocha} strokeWidth={1.8} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="Thử đồ AI & Bìa tạp chí"
+              onPress={() => router.push("/ai-tryon")}
+              style={styles.quickLink}
+            >
+              <Sparkles size={15} color={colors.charcoal} strokeWidth={1.8} />
+              <Text style={styles.quickLinkText}>Thử đồ AI &amp; Bìa tạp chí</Text>
+              <ChevronRight size={14} color={colors.mocha} strokeWidth={1.8} />
+            </Pressable>
+          </View>
 
           <View
             style={{
@@ -802,5 +839,53 @@ const styles = StyleSheet.create({
     fontFamily: fontFamilies.sansRegular,
     fontSize: 12,
     lineHeight: 18,
+  },
+  demandPill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.cream,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginTop: 4,
+  },
+  demandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.success,
+  },
+  demandText: {
+    color: colors.mocha,
+    fontFamily: fontFamilies.sansMedium,
+    fontSize: 11,
+  },
+  quickLinksRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  quickLink: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.ivory,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  quickLinkText: {
+    flex: 1,
+    color: colors.charcoal,
+    fontFamily: fontFamilies.sansMedium,
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

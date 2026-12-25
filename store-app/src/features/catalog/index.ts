@@ -9,6 +9,12 @@ export {
   type CatalogSortOption,
 } from "./filterStore";
 export {
+  DEMAND_QUERY_KEYS,
+  fetchDemandSignals,
+  useDemandSignalsQuery,
+  type DemandSignals,
+} from "./demandApi";
+export {
   formatEditDisplay,
   resolveCategoryImage,
   resolveProductGallery,
