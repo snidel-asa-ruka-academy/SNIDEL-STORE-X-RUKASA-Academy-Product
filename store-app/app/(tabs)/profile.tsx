@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import {
   Bell,
+  BookOpen,
   ChevronRight,
   KeyRound,
   MapPin,
@@ -124,6 +125,11 @@ export default function ProfileScreen() {
       label: "Tủ đồ số (Digital Closet)",
       icon: <Shirt size={18} color={colors.textPrimary} strokeWidth={1.8} />,
       onPress: () => router.push("/closet"),
+    },
+    {
+      label: "My Select (Lookbook của tôi)",
+      icon: <BookOpen size={18} color={colors.textPrimary} strokeWidth={1.8} />,
+      onPress: () => router.push("/my-select" as Href),
     },
     {
       label: "Tra cứu đơn hàng không cần đăng nhập",
