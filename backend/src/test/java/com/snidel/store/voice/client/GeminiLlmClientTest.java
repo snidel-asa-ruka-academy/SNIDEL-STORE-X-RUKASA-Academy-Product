@@ -198,6 +198,17 @@ class GeminiLlmClientTest {
     }
 
     @Test
+    void buildSystemPrompt_instructsSafeOrderStatusAndNoGuestFabrication() {
+        String prompt = GeminiLlmClient.buildSystemPrompt("catalog line");
+        assertThat(prompt).contains("trạng thái đơn hàng gần nhất");
+        assertThat(prompt).contains("mã đơn");
+        assertThat(prompt).contains("PENDING hoặc CONFIRMED");
+        assertThat(prompt).contains("/account");
+        assertThat(prompt).contains("không bịa đơn hàng");
+        assertThat(prompt).contains("/lookup");
+    }
+
+    @Test
     void buildResponseSchema_allowsUpToSixRecommendedSlugs() {
         @SuppressWarnings("unchecked")
         Map<String, Object> schema = GeminiLlmClient.buildResponseSchema();

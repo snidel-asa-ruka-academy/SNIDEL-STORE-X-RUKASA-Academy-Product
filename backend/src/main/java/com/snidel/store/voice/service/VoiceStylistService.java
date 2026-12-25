@@ -128,7 +128,10 @@ public class VoiceStylistService {
             String firebaseUid
     ) {
         VoiceCatalogContextService.CatalogSnapshot snapshot = catalogContextService.buildCatalogSnapshot(editionCode);
-        String promptContext = snapshot.promptContext() + buildPurchaseHistoryContext(firebaseUid);
+        AuthenticatedUser user = resolveActiveUser(firebaseUid);
+        String promptContext = snapshot.promptContext()
+                + buildPurchaseHistoryContext(user)
+                + buildRecentOrderStatusContext(user);
         GeminiLlmClient.LlmVoiceResult llmResult = llmClient.chatStructuredImage(
                 imageBytes, imageContentType, question, List.of(), editionCode, promptContext);
         String sanitizedReply = TtsTextSanitizer.sanitizeForTts(llmResult.reply());
@@ -150,8 +153,10 @@ public class VoiceStylistService {
             List<String> recentSlugs
     ) {
         VoiceCatalogContextService.CatalogSnapshot snapshot = catalogContextService.buildCatalogSnapshot(editionCode);
+        AuthenticatedUser user = resolveActiveUser(firebaseUid);
         String promptContext = snapshot.promptContext()
-                + buildPurchaseHistoryContext(firebaseUid)
+                + buildPurchaseHistoryContext(user)
+                + buildRecentOrderStatusContext(user)
                 + buildRecentSlugsContext(recentSlugs, snapshot);
         GeminiLlmClient.LlmVoiceResult llmResult = llmClient.chatStructured(
                 userText, history, editionCode, promptContext);
@@ -266,16 +271,31 @@ public class VoiceStylistService {
         return name == null || name.isBlank() ? "Sản phẩm SNIDEL" : name.trim();
     }
 
-    private String buildPurchaseHistoryContext(String firebaseUid) {
-        if (firebaseUid == null || firebaseUid.isBlank()
-                || identityApi == null || orderRepository == null || orderItemRepository == null) {
+    private AuthenticatedUser resolveActiveUser(String firebaseUid) {
+        if (firebaseUid == null || firebaseUid.isBlank() || identityApi == null) {
+            return null;
+        }
+        try {
+            return identityApi.requireActiveUser(firebaseUid.trim());
+        } catch (RuntimeException ex) {
+            log.warn("Không xác định được người dùng cho voice: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private String buildRecentOrderStatusContext(AuthenticatedUser user) {
+        if (user == null || user.id() == null || catalogContextService == null) {
+            return "";
+        }
+        return catalogContextService.buildRecentOrderStatusContext(user.id());
+    }
+
+    private String buildPurchaseHistoryContext(AuthenticatedUser user) {
+        if (user == null || user.id() == null
+                || orderRepository == null || orderItemRepository == null) {
             return "";
         }
         try {
-            AuthenticatedUser user = identityApi.requireActiveUser(firebaseUid.trim());
-            if (user == null || user.id() == null) {
-                return "";
-            }
             Page<Order> recentOrders = orderRepository.findByUserIdOrderByCreatedAtDesc(
                     user.id(), PageRequest.of(0, RECENT_ORDER_FETCH_LIMIT));
             if (recentOrders == null || recentOrders.isEmpty() || recentOrders.getContent() == null) {

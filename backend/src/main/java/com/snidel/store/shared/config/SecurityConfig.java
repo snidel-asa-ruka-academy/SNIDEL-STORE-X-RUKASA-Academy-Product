@@ -115,6 +115,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/*/reviews/eligibility").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/lookbooks/me").authenticated()
+                        .requestMatchers("/api/v1/lookbooks/referrals/**").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/categories",
                                 "/api/v1/lookbooks/*",
@@ -142,6 +143,8 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/insights/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/lookbooks").hasRole("ADMIN")
                         .requestMatchers("/api/v1/admin/**").hasAnyRole("STAFF", "ADMIN")
                         .anyRequest().authenticated()
                 )

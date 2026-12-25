@@ -56,6 +56,21 @@ class SecuritySmokeTest {
         String adminUsers() {
             return "admin-users";
         }
+
+        @GetMapping("/api/v1/lookbooks/referrals/me")
+        String referralsMe() {
+            return "referrals-me";
+        }
+
+        @GetMapping("/api/v1/admin/insights/merchandising")
+        String adminInsightsMerchandising() {
+            return "insights-merchandising";
+        }
+
+        @GetMapping("/api/v1/admin/lookbooks")
+        String adminLookbooks() {
+            return "admin-lookbooks";
+        }
     }
 
     @Test
@@ -94,5 +109,34 @@ class SecuritySmokeTest {
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
                 .andExpect(content().string("admin-users"));
+    }
+
+    @Test
+    void lookbooksReferralsMe_unauthenticated_returns401() throws Exception {
+        mockMvc.perform(get("/api/v1/lookbooks/referrals/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void adminInsightsMerchandising_asStaff_returns403() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/insights/merchandising")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void adminLookbooks_asStaff_returns403() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/lookbooks")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 }

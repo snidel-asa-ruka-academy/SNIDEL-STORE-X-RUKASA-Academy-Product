@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Component
 @RequiredArgsConstructor
@@ -20,6 +21,8 @@ public class TryOnRateLimiter {
 
     private final Clock clock;
     private final ConcurrentHashMap<String, Deque<Instant>> requestsByClient = new ConcurrentHashMap<>();
+    private final AtomicLong lastCleanup = new AtomicLong(0);
+    private static final Duration CLEANUP_INTERVAL = Duration.ofSeconds(30);
 
     public void assertAllowed(String clientKey) {
         String key = normalize(clientKey);
@@ -40,6 +43,14 @@ public class TryOnRateLimiter {
     }
 
     private void cleanupExpired(Instant now) {
+        long nowEpochMillis = now.toEpochMilli();
+        long last = lastCleanup.get();
+        if (nowEpochMillis - last < CLEANUP_INTERVAL.toMillis()) {
+            return;
+        }
+        if (!lastCleanup.compareAndSet(last, nowEpochMillis)) {
+            return;
+        }
         requestsByClient.forEach((key, requests) -> {
             synchronized (requests) {
                 pruneExpired(requests, now);

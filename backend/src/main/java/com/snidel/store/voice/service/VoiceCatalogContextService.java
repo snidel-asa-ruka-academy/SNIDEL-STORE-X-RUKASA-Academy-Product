@@ -6,6 +6,8 @@ import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
+import com.snidel.store.order.entity.Order;
+import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.review.api.ReviewApi;
 import com.snidel.store.shared.dto.PageResponse;
 import com.snidel.store.voucher.api.VoucherApi;
@@ -14,12 +16,15 @@ import com.snidel.store.voucher.domain.DiscountType;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.NumberFormat;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -31,6 +36,10 @@ import java.util.Map;
 @Slf4j
 @Service
 public class VoiceCatalogContextService {
+
+    private static final int MAX_RECENT_ORDERS = 2;
+    private static final DateTimeFormatter ORDER_DATE_FORMATTER =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
 
     private static final String SIZE_FIT_GUIDANCE = """
             Hướng dẫn chọn size chuẩn SNIDEL (form nữ chuẩn, độ co giãn tùy chất liệu; nếu phân vân giữa hai size hãy ưu tiên size lớn hơn cho dáng suông hoặc size nhỏ hơn cho dáng ôm):
@@ -55,30 +64,43 @@ public class VoiceCatalogContextService {
     private final CatalogApi catalogApi;
     private final VoucherApi voucherApi;
     private final ReviewApi reviewApi;
+    private final OrderRepository orderRepository;
 
     @Autowired
     public VoiceCatalogContextService(
             CatalogApi catalogApi,
             ObjectProvider<VoucherApi> voucherApiProvider,
-            ObjectProvider<ReviewApi> reviewApiProvider
+            ObjectProvider<ReviewApi> reviewApiProvider,
+            ObjectProvider<OrderRepository> orderRepositoryProvider
     ) {
         this(catalogApi,
                 voucherApiProvider != null ? voucherApiProvider.getIfAvailable() : null,
-                reviewApiProvider != null ? reviewApiProvider.getIfAvailable() : null);
+                reviewApiProvider != null ? reviewApiProvider.getIfAvailable() : null,
+                orderRepositoryProvider != null ? orderRepositoryProvider.getIfAvailable() : null);
     }
 
     public VoiceCatalogContextService(CatalogApi catalogApi, VoucherApi voucherApi) {
-        this(catalogApi, voucherApi, null);
+        this(catalogApi, voucherApi, null, null);
     }
 
     public VoiceCatalogContextService(CatalogApi catalogApi, VoucherApi voucherApi, ReviewApi reviewApi) {
+        this(catalogApi, voucherApi, reviewApi, null);
+    }
+
+    public VoiceCatalogContextService(
+            CatalogApi catalogApi,
+            VoucherApi voucherApi,
+            ReviewApi reviewApi,
+            OrderRepository orderRepository
+    ) {
         this.catalogApi = catalogApi;
         this.voucherApi = voucherApi;
         this.reviewApi = reviewApi;
+        this.orderRepository = orderRepository;
     }
 
     public VoiceCatalogContextService(CatalogApi catalogApi) {
-        this(catalogApi, (VoucherApi) null, (ReviewApi) null);
+        this(catalogApi, (VoucherApi) null, (ReviewApi) null, null);
     }
 
     public String buildCatalogContext(String editionCode) {
@@ -185,6 +207,61 @@ public class VoiceCatalogContextService {
                     Map.of()
             );
         }
+    }
+
+    public String buildRecentOrderStatusContext(Long userId) {
+        if (userId == null || orderRepository == null) {
+            return "";
+        }
+        try {
+            Page<Order> recentOrders = orderRepository.findByUserIdOrderByCreatedAtDesc(
+                    userId, PageRequest.of(0, MAX_RECENT_ORDERS));
+            if (recentOrders == null || recentOrders.isEmpty() || recentOrders.getContent() == null) {
+                return "";
+            }
+            List<String> summaries = new ArrayList<>();
+            for (Order order : recentOrders.getContent()) {
+                if (summaries.size() >= MAX_RECENT_ORDERS) {
+                    break;
+                }
+                if (order == null) {
+                    continue;
+                }
+                String orderCode = trimToNull(order.getOrderCode());
+                if (orderCode == null) {
+                    continue;
+                }
+                StringBuilder summary = new StringBuilder("- Mã đơn ").append(orderCode);
+                summary.append(" | Trạng thái: ")
+                        .append(order.getStatus() != null ? order.getStatus().name() : "KHÔNG RÕ");
+                summary.append(" | Thanh toán: ")
+                        .append(order.getPaymentStatus() != null ? order.getPaymentStatus().name() : "KHÔNG RÕ");
+                if (order.getCreatedAt() != null) {
+                    summary.append(" | Ngày tạo: ").append(ORDER_DATE_FORMATTER.format(order.getCreatedAt()));
+                }
+                summaries.add(summary.toString());
+            }
+            if (summaries.isEmpty()) {
+                return "";
+            }
+            return "\n\nTrạng thái đơn hàng gần nhất của khách (chỉ dùng các trường an toàn: mã đơn, trạng thái, thanh toán, ngày tạo; "
+                    + "tuyệt đối không nhắc hay suy diễn họ tên, số điện thoại, email hay địa chỉ giao hàng):\n"
+                    + String.join("\n", summaries)
+                    + "\n- Hướng dẫn đổi địa chỉ: đơn ở trạng thái PENDING hoặc CONFIRMED vẫn có thể đổi địa chỉ giao hàng trong trang /account; "
+                    + "đơn SHIPPING, COMPLETED, CANCELLED, REJECTED hoặc DELIVERY_FAILED thì không đổi địa chỉ được. "
+                    + "Không bịa thêm đơn hàng ngoài danh sách trên.";
+        } catch (RuntimeException ex) {
+            log.warn("Không tải được trạng thái đơn hàng cho voice: {}", ex.getMessage());
+            return "";
+        }
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private static String careGuideSection() {

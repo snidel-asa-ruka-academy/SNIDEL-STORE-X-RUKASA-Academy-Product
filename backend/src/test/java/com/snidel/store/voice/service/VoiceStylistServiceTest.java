@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -425,6 +426,36 @@ class VoiceStylistServiceTest {
         assertThat(prompt).doesNotContain("secret@example.com");
         assertThat(prompt).doesNotContain("0909123456");
         assertThat(prompt).doesNotContain("123 Đường Bí Mật");
+    }
+
+    @Test
+    void processText_authenticatedAppendsSafeOrderStatusContext() {
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(Map.of(), Map.of()));
+        when(identityApi.requireActiveUser("uid-1")).thenReturn(
+                new AuthenticatedUser(7L, "uid-1", "secret@example.com", "Khách", "CUSTOMER", false));
+        when(catalogContext.buildRecentOrderStatusContext(7L)).thenReturn(
+                "\n\nTrạng thái đơn hàng gần nhất của khách: - Mã đơn ORD-1 | Trạng thái: PENDING | Thanh toán: UNPAID | Ngày tạo: 24/12/2026");
+        stubLlm(new GeminiLlmClient.LlmVoiceResult("Đơn của bạn đang chờ xử lý ạ.", List.of(), null));
+
+        service.processText("Đơn gần nhất của mình đang tới đâu rồi?", List.of(), "1023", "uid-1");
+
+        ArgumentCaptor<String> promptCaptor = ArgumentCaptor.forClass(String.class);
+        verify(llm).chatStructured(any(), any(), any(), promptCaptor.capture());
+        String prompt = promptCaptor.getValue();
+        assertThat(prompt).contains("Trạng thái đơn hàng gần nhất");
+        assertThat(prompt).contains("ORD-1");
+        verify(catalogContext).buildRecentOrderStatusContext(7L);
+    }
+
+    @Test
+    void processText_guestDoesNotLoadOrderStatusContext() {
+        when(catalogContext.buildCatalogSnapshot(any())).thenReturn(snapshot(Map.of(), Map.of()));
+        stubLlm(new GeminiLlmClient.LlmVoiceResult("Mời bạn đăng nhập để xem đơn ạ.", List.of(), null));
+
+        service.processText("Đơn của mình đang tới đâu rồi?", List.of(), "1023");
+
+        verify(catalogContext, never()).buildRecentOrderStatusContext(any());
+        verify(identityApi, never()).requireActiveUser(any());
     }
 
     @Test

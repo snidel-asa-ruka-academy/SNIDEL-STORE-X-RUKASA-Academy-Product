@@ -5,20 +5,32 @@ import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.dto.response.ProductDetailResponse;
 import com.snidel.store.catalog.dto.response.ProductSummaryResponse;
 import com.snidel.store.catalog.dto.response.ProductVariantResponse;
+import com.snidel.store.order.domain.OrderStatus;
+import com.snidel.store.order.entity.Order;
+import com.snidel.store.order.repository.OrderRepository;
+import com.snidel.store.payment.api.PaymentStatus;
 import com.snidel.store.shared.dto.PageMeta;
 import com.snidel.store.shared.dto.PageResponse;
 import com.snidel.store.voucher.api.VoucherApi;
 import com.snidel.store.voucher.api.VoucherSummary;
 import com.snidel.store.voucher.domain.DiscountType;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class VoiceCatalogContextServiceTest {
@@ -179,5 +191,126 @@ class VoiceCatalogContextServiceTest {
         assertThat(context).contains("Dạ / coat / trench:");
         assertThat(context).contains("Da / suede / boots / túi da:");
         assertThat(context).contains("Cotton / tổng hợp (mặc định):");
+    }
+
+    private static Order order(
+            long id,
+            String orderCode,
+            OrderStatus status,
+            PaymentStatus paymentStatus,
+            Instant createdAt
+    ) {
+        Order order = Order.builder()
+                .orderCode(orderCode)
+                .userId(7L)
+                .guestEmail("secret@example.com")
+                .guestPhone("0909123456")
+                .status(status)
+                .paymentStatus(paymentStatus)
+                .recipientName("Nguyễn Văn Bí Mật")
+                .recipientPhone("0909123456")
+                .shippingAddressSnapshot("123 Đường Bí Mật, Quận 1")
+                .build();
+        order.setId(id);
+        order.setCreatedAt(createdAt);
+        return order;
+    }
+
+    @Test
+    void buildRecentOrderStatusContext_includesOnlySafeFieldsAndNoPii() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        OrderRepository orderRepository = mock(OrderRepository.class);
+        Order newest = order(202L, "ORD-2002", OrderStatus.PENDING, PaymentStatus.UNPAID,
+                Instant.parse("2026-12-24T03:30:00Z"));
+        Order older = order(201L, "ORD-2001", OrderStatus.SHIPPING, PaymentStatus.PAID,
+                Instant.parse("2026-12-23T03:30:00Z"));
+        when(orderRepository.findByUserIdOrderByCreatedAtDesc(eq(7L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(newest, older), PageRequest.of(0, 2), 2));
+
+        VoiceCatalogContextService service =
+                new VoiceCatalogContextService(catalogApi, null, null, orderRepository);
+        String context = service.buildRecentOrderStatusContext(7L);
+
+        assertThat(context).contains("ORD-2002", "ORD-2001");
+        assertThat(context).contains("PENDING", "SHIPPING");
+        assertThat(context).contains("UNPAID", "PAID");
+        assertThat(context).contains("24/12/2026", "23/12/2026");
+        assertThat(context).doesNotContain("10:30", "03:30");
+        assertThat(context).doesNotContain("Nguyễn Văn Bí Mật");
+        assertThat(context).doesNotContain("0909123456");
+        assertThat(context).doesNotContain("secret@example.com");
+        assertThat(context).doesNotContain("123 Đường Bí Mật");
+    }
+
+    @Test
+    void buildRecentOrderStatusContext_guestOrNoRepositoryReturnsEmpty() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        OrderRepository orderRepository = mock(OrderRepository.class);
+        VoiceCatalogContextService serviceWithRepo =
+                new VoiceCatalogContextService(catalogApi, null, null, orderRepository);
+        VoiceCatalogContextService serviceWithoutRepo = new VoiceCatalogContextService(catalogApi);
+
+        assertThat(serviceWithRepo.buildRecentOrderStatusContext(null)).isEmpty();
+        assertThat(serviceWithoutRepo.buildRecentOrderStatusContext(7L)).isEmpty();
+        verify(orderRepository, never()).findByUserIdOrderByCreatedAtDesc(any(), any());
+    }
+
+    @Test
+    void buildRecentOrderStatusContext_guidesAddressChangeOnlyForPendingOrConfirmed() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        OrderRepository orderRepository = mock(OrderRepository.class);
+        Order pending = order(301L, "ORD-3001", OrderStatus.PENDING, PaymentStatus.UNPAID,
+                Instant.parse("2026-12-24T03:30:00Z"));
+        Order confirmed = order(302L, "ORD-3002", OrderStatus.CONFIRMED, PaymentStatus.UNPAID,
+                Instant.parse("2026-12-23T03:30:00Z"));
+        when(orderRepository.findByUserIdOrderByCreatedAtDesc(eq(7L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(pending, confirmed), PageRequest.of(0, 2), 2));
+
+        VoiceCatalogContextService service =
+                new VoiceCatalogContextService(catalogApi, null, null, orderRepository);
+        String context = service.buildRecentOrderStatusContext(7L);
+
+        assertThat(context).contains("PENDING hoặc CONFIRMED");
+        assertThat(context).contains("đổi địa chỉ giao hàng trong trang /account");
+        assertThat(context).contains("SHIPPING", "COMPLETED");
+        assertThat(context).contains("không đổi địa chỉ được");
+    }
+
+    @Test
+    void buildRecentOrderStatusContext_limitsToTwoMostRecentOrders() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        OrderRepository orderRepository = mock(OrderRepository.class);
+        Order first = order(402L, "ORD-4002", OrderStatus.PENDING, PaymentStatus.UNPAID,
+                Instant.parse("2026-12-24T03:30:00Z"));
+        Order second = order(401L, "ORD-4001", OrderStatus.CONFIRMED, PaymentStatus.UNPAID,
+                Instant.parse("2026-12-23T03:30:00Z"));
+        Order third = order(400L, "ORD-4000", OrderStatus.COMPLETED, PaymentStatus.PAID,
+                Instant.parse("2026-12-22T03:30:00Z"));
+        when(orderRepository.findByUserIdOrderByCreatedAtDesc(eq(7L), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(first, second, third), PageRequest.of(0, 2), 3));
+
+        VoiceCatalogContextService service =
+                new VoiceCatalogContextService(catalogApi, null, null, orderRepository);
+        String context = service.buildRecentOrderStatusContext(7L);
+
+        assertThat(context).contains("ORD-4002", "ORD-4001");
+        assertThat(context).doesNotContain("ORD-4000");
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(orderRepository).findByUserIdOrderByCreatedAtDesc(eq(7L), pageableCaptor.capture());
+        assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(2);
+        assertThat(pageableCaptor.getValue().getPageNumber()).isZero();
+    }
+
+    @Test
+    void buildRecentOrderStatusContext_repositoryFailureReturnsEmpty() {
+        CatalogApi catalogApi = mock(CatalogApi.class);
+        OrderRepository orderRepository = mock(OrderRepository.class);
+        when(orderRepository.findByUserIdOrderByCreatedAtDesc(eq(7L), any(Pageable.class)))
+                .thenThrow(new RuntimeException("db unavailable"));
+
+        VoiceCatalogContextService service =
+                new VoiceCatalogContextService(catalogApi, null, null, orderRepository);
+
+        assertThat(service.buildRecentOrderStatusContext(7L)).isEmpty();
     }
 }
