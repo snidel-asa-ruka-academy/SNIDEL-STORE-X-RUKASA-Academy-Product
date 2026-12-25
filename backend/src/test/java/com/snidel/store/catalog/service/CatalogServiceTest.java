@@ -22,6 +22,7 @@ import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
@@ -29,6 +30,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -41,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -64,6 +68,35 @@ class CatalogServiceTest {
 
     @InjectMocks
     private CatalogService catalogService;
+
+    @Test
+    void listPublicProducts_resolveSort_appendsIdTieBreakerForDefaultAscAndInvalidSorts() {
+        when(productRepository.findPublicProducts(eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(Page.empty(PageRequest.of(0, 24)));
+
+        catalogService.listPublicProducts(null, null, null, null, null, null, null, 0, 24, null);
+        catalogService.listPublicProducts(null, null, null, null, null, null, null, 0, 24, "basePrice,asc");
+        catalogService.listPublicProducts(null, null, null, null, null, null, null, 0, 24, "bogus,asc");
+        catalogService.listPublicProducts(null, null, null, null, null, null, null, 0, 24, "   ");
+
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
+        verify(productRepository, times(4)).findPublicProducts(
+                eq(CatalogStatus.ACTIVE), any(), any(), any(), any(), any(), any(), any(), captor.capture()
+        );
+        List<Pageable> pageables = captor.getAllValues();
+        assertThat(pageables.get(0).getSort()).containsExactly(
+                Sort.Order.desc("createdAt"), Sort.Order.desc("id")
+        );
+        assertThat(pageables.get(1).getSort()).containsExactly(
+                new Sort.Order(Sort.Direction.ASC, "basePrice"), new Sort.Order(Sort.Direction.ASC, "id")
+        );
+        assertThat(pageables.get(2).getSort()).containsExactly(
+                Sort.Order.desc("createdAt"), Sort.Order.desc("id")
+        );
+        assertThat(pageables.get(3).getSort()).containsExactly(
+                Sort.Order.desc("createdAt"), Sort.Order.desc("id")
+        );
+    }
 
     @Test
     void listPublicProducts_hydratesImageAndStockInBatch_withoutNPlusOne() {

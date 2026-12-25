@@ -645,18 +645,19 @@ public class CatalogService implements CatalogApi {
     }
 
     private static Sort resolveSort(String sortParam) {
+        Sort defaultSort = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
         if (sortParam == null || sortParam.isBlank()) {
-            return Sort.by(Sort.Direction.DESC, "createdAt");
+            return defaultSort;
         }
         String[] parts = sortParam.split(",", 2);
         String field = parts[0].trim();
         if (!ALLOWED_SORT_FIELDS.contains(field)) {
-            return Sort.by(Sort.Direction.DESC, "createdAt");
+            return defaultSort;
         }
         Sort.Direction direction = parts.length > 1 && "asc".equalsIgnoreCase(parts[1].trim())
                 ? Sort.Direction.ASC
                 : Sort.Direction.DESC;
-        return Sort.by(direction, field);
+        return Sort.by(new Sort.Order(direction, field), new Sort.Order(direction, "id"));
     }
 
     private static String buildDeletedSlug(String slug, Long productId) {
