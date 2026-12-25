@@ -8,6 +8,7 @@ import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.domain.ShipmentStatus;
 import com.snidel.store.order.dto.request.CancelOrderRequest;
 import com.snidel.store.order.dto.request.TransitionOrderStatusRequest;
+import com.snidel.store.order.dto.request.UpdateShippingAddressRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.entity.Order;
 import com.snidel.store.order.repository.OrderRepository;
@@ -75,6 +76,49 @@ public class OrderLifecycleService {
                 OrderStatus.CANCELLED.name(),
                 order.getCancelReason()
         ));
+
+        return orderSupport.buildOrderDetail(order);
+    }
+
+    @Transactional
+    public OrderDetailResponse updateShippingAddress(
+            String orderCode,
+            String firebaseUid,
+            UpdateShippingAddressRequest request
+    ) {
+        AuthenticatedUser user = identityApi.requireActiveUser(firebaseUid);
+        Order order = orderRepository.findByOrderCodeForUpdate(orderCode)
+                .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
+
+        if (order.getUserId() == null || !order.getUserId().equals(user.id())) {
+            throw new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.");
+        }
+
+        OrderStatus current = order.getStatus();
+        if (current != OrderStatus.PENDING && current != OrderStatus.CONFIRMED) {
+            throw new ConflictException("ORDER_ALREADY_DISPATCHED", "Đơn hàng đã được giao đi, không thể cập nhật địa chỉ.");
+        }
+        if (shipmentRepository.existsByOrderIdAndStatus(order.getId(), ShipmentStatus.IN_TRANSIT)
+                || shipmentRepository.existsByOrderIdAndStatus(order.getId(), ShipmentStatus.DELIVERED)) {
+            throw new ConflictException("ORDER_ALREADY_DISPATCHED", "Đơn hàng đã được giao đi, không thể cập nhật địa chỉ.");
+        }
+
+        order.setRecipientName(request.recipientName());
+        order.setRecipientPhone(request.recipientPhone());
+        order.setShippingAddressSnapshot(request.shippingAddress());
+        if (request.note() != null) {
+            order.setNote(normalizeBlankToNull(request.note()));
+        }
+        orderRepository.save(order);
+
+        orderSupport.recordHistory(
+                order.getId(),
+                current,
+                current,
+                ActorType.CUSTOMER,
+                user.id(),
+                "Khách cập nhật địa chỉ/thông tin nhận hàng"
+        );
 
         return orderSupport.buildOrderDetail(order);
     }

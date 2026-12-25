@@ -11,7 +11,9 @@ import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.payment.api.PaymentMethod;
 import com.snidel.store.payment.api.PaymentStatus;
 import com.snidel.store.shared.config.SecurityConfig;
+import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.GlobalExceptionHandler;
+import com.snidel.store.shared.exception.NotFoundException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -32,6 +34,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -124,5 +127,64 @@ class OrderControllerTest {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.order.orderCode").value("SO-2026-100001"));
+    }
+
+    @Test
+    void updateShippingAddress_withJwt_returns200() throws Exception {
+        when(orderLifecycleService.updateShippingAddress(eq("SO-2026-100001"), eq("uid-1"), any()))
+                .thenReturn(samplePlaceResponse().order());
+
+        mockMvc.perform(patch("/api/v1/orders/SO-2026-100001/shipping-address")
+                        .with(jwt().jwt(j -> j.subject("uid-1")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "recipientName": "My",
+                                  "recipientPhone": "0912345678",
+                                  "shippingAddress": "1 Le Loi, Q1",
+                                  "note": "Giao giờ hành chính"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderCode").value("SO-2026-100001"));
+    }
+
+    @Test
+    void updateShippingAddress_withInvalidBody_returns400() throws Exception {
+        mockMvc.perform(patch("/api/v1/orders/SO-2026-100001/shipping-address")
+                        .with(jwt().jwt(j -> j.subject("uid-1")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"recipientName": " ", "recipientPhone": "", "shippingAddress": ""}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(orderLifecycleService);
+    }
+
+    @Test
+    void updateShippingAddress_whenNonOwner_returns404() throws Exception {
+        when(orderLifecycleService.updateShippingAddress(eq("SO-2026-100001"), eq("uid-1"), any()))
+                .thenThrow(new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
+
+        mockMvc.perform(patch("/api/v1/orders/SO-2026-100001/shipping-address")
+                        .with(jwt().jwt(j -> j.subject("uid-1")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recipientName\":\"My\",\"recipientPhone\":\"0912345678\",\"shippingAddress\":\"1 Le Loi\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    void updateShippingAddress_whenDispatched_returns409() throws Exception {
+        when(orderLifecycleService.updateShippingAddress(eq("SO-2026-100001"), eq("uid-1"), any()))
+                .thenThrow(new ConflictException("ORDER_ALREADY_DISPATCHED", "Đơn hàng đã được giao đi."));
+
+        mockMvc.perform(patch("/api/v1/orders/SO-2026-100001/shipping-address")
+                        .with(jwt().jwt(j -> j.subject("uid-1")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recipientName\":\"My\",\"recipientPhone\":\"0912345678\",\"shippingAddress\":\"1 Le Loi\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_ALREADY_DISPATCHED"));
     }
 }

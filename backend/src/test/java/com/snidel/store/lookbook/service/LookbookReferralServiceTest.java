@@ -8,9 +8,11 @@ import com.snidel.store.lookbook.entity.LookbookReferral;
 import com.snidel.store.lookbook.entity.UserLookbook;
 import com.snidel.store.lookbook.repository.LookbookReferralRepository;
 import com.snidel.store.lookbook.repository.UserLookbookRepository;
+import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.entity.Order;
 import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.shared.exception.BadRequestException;
+import com.snidel.store.shared.exception.ForbiddenException;
 import com.snidel.store.shared.exception.NotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,24 +58,33 @@ class LookbookReferralServiceTest {
         return new AuthenticatedUser(USER_ID, FIREBASE_UID, "an@example.com", "Nguyen An", "CUSTOMER", false);
     }
 
-    private static UserLookbook lookbook(long userId) {
+    private static UserLookbook lookbook(long userId, boolean isPublic) {
         UserLookbook lookbook = UserLookbook.builder()
                 .userId(userId)
                 .shareSlug(SHARE_SLUG)
                 .title("My Select")
-                .isPublic(true)
+                .isPublic(isPublic)
                 .build();
         lookbook.setId(50L);
         return lookbook;
     }
 
-    private static Order order(Long userId) {
+    private static UserLookbook lookbook(long userId) {
+        return lookbook(userId, true);
+    }
+
+    private static Order order(Long userId, OrderStatus status) {
         Order order = Order.builder()
                 .orderCode(ORDER_CODE)
                 .userId(userId)
+                .status(status)
                 .build();
         order.setId(100L);
         return order;
+    }
+
+    private static Order order(Long userId) {
+        return order(userId, OrderStatus.PENDING);
     }
 
     private static LookbookReferral referral(String voucherCode) {
@@ -163,23 +174,56 @@ class LookbookReferralServiceTest {
     }
 
     @Test
-    void record_guestOrder_isAllowed() {
+    void record_privateLookbook_returns404() {
         when(identityApi.requireActiveUser(FIREBASE_UID)).thenReturn(user());
-        when(lookbookRepository.findByShareSlug(SHARE_SLUG)).thenReturn(Optional.of(lookbook(USER_ID)));
+        when(lookbookRepository.findByShareSlug(SHARE_SLUG)).thenReturn(Optional.of(lookbook(CREATOR_ID, false)));
+
+        assertThatThrownBy(() -> service.record(FIREBASE_UID, new RecordLookbookReferralRequest(SHARE_SLUG, ORDER_CODE)))
+                .isInstanceOf(NotFoundException.class)
+                .extracting("code").isEqualTo("LOOKBOOK_NOT_FOUND");
+        verifyNoInteractions(orderRepository, referralRepository);
+    }
+
+    @Test
+    void record_nonOwnerOrder_returns403() {
+        when(identityApi.requireActiveUser(FIREBASE_UID)).thenReturn(user());
+        when(lookbookRepository.findByShareSlug(SHARE_SLUG)).thenReturn(Optional.of(lookbook(CREATOR_ID)));
+        when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(order(USER_ID + 1)));
+
+        assertThatThrownBy(() -> service.record(FIREBASE_UID, new RecordLookbookReferralRequest(SHARE_SLUG, ORDER_CODE)))
+                .isInstanceOf(ForbiddenException.class)
+                .extracting("code").isEqualTo("FORBIDDEN");
+        verifyNoInteractions(referralRepository);
+    }
+
+    @Test
+    void record_ineligibleOrder_returns400() {
+        for (OrderStatus status : List.of(
+                OrderStatus.CANCELLED,
+                OrderStatus.REJECTED,
+                OrderStatus.DELIVERY_FAILED
+        )) {
+            when(identityApi.requireActiveUser(FIREBASE_UID)).thenReturn(user());
+            when(lookbookRepository.findByShareSlug(SHARE_SLUG)).thenReturn(Optional.of(lookbook(CREATOR_ID)));
+            when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(order(USER_ID, status)));
+
+            assertThatThrownBy(() -> service.record(FIREBASE_UID, new RecordLookbookReferralRequest(SHARE_SLUG, ORDER_CODE)))
+                    .isInstanceOf(BadRequestException.class)
+                    .extracting("code").isEqualTo("ORDER_NOT_ELIGIBLE");
+        }
+        verifyNoInteractions(referralRepository);
+    }
+
+    @Test
+    void record_guestOrder_isRejected() {
+        when(identityApi.requireActiveUser(FIREBASE_UID)).thenReturn(user());
+        when(lookbookRepository.findByShareSlug(SHARE_SLUG)).thenReturn(Optional.of(lookbook(CREATOR_ID)));
         when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(order(null)));
-        when(referralRepository.findByShareSlugAndOrderCode(SHARE_SLUG, ORDER_CODE)).thenReturn(Optional.empty());
-        when(referralRepository.saveAndFlush(any(LookbookReferral.class))).thenAnswer(inv -> {
-            LookbookReferral saved = inv.getArgument(0);
-            saved.setId(2L);
-            saved.setCreatedAt(CREATED_AT);
-            return saved;
-        });
 
-        LookbookReferralResponse response = service.record(FIREBASE_UID, new RecordLookbookReferralRequest(SHARE_SLUG, ORDER_CODE));
-
-        assertThat(response.id()).isEqualTo(2L);
-        assertThat(response.status()).isEqualTo("REWARDED");
-        assertThat(response.rewardVoucherCode()).isEqualTo("WELCOME10");
+        assertThatThrownBy(() -> service.record(FIREBASE_UID, new RecordLookbookReferralRequest(SHARE_SLUG, ORDER_CODE)))
+                .isInstanceOf(ForbiddenException.class)
+                .extracting("code").isEqualTo("FORBIDDEN");
+        verifyNoInteractions(referralRepository);
     }
 
     @Test

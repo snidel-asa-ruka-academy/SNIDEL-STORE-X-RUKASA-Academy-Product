@@ -175,6 +175,9 @@ public class UserLookbookService {
         if (lookbooks.isEmpty()) {
             return List.of();
         }
+        List<Long> lookbookIds = lookbooks.stream()
+                .map(UserLookbook::getId)
+                .toList();
         List<Long> userIds = lookbooks.stream()
                 .map(UserLookbook::getUserId)
                 .filter(Objects::nonNull)
@@ -184,14 +187,26 @@ public class UserLookbookService {
                 ? Map.of()
                 : userRepository.findAllById(userIds).stream()
                         .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+        Map<Long, Long> itemCountsByLookbookId = toCountMap(
+                itemRepository.countGroupedByLookbookIdIn(lookbookIds));
+        Map<Long, Long> referralCountsByLookbookId = toCountMap(
+                lookbookReferralRepository.countGroupedByLookbookIdIn(lookbookIds));
         return lookbooks.stream()
                 .map(lookbook -> toAdminResponse(
                         lookbook,
                         usersById.get(lookbook.getUserId()),
-                        itemRepository.countByLookbookId(lookbook.getId()),
-                        lookbookReferralRepository.countByLookbookId(lookbook.getId())
+                        itemCountsByLookbookId.getOrDefault(lookbook.getId(), 0L),
+                        referralCountsByLookbookId.getOrDefault(lookbook.getId(), 0L)
                 ))
                 .toList();
+    }
+
+    private static Map<Long, Long> toCountMap(List<Object[]> rows) {
+        Map<Long, Long> counts = new HashMap<>();
+        for (Object[] row : rows) {
+            counts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+        return counts;
     }
 
     @Transactional

@@ -73,6 +73,9 @@ public class ReturnRequest {
     @Column(name = "admin_note", length = 500)
     private String adminNote;
 
+    @Column(name = "evidence_image_url", length = 500)
+    private String evidenceImageUrl;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -94,7 +97,8 @@ public class ReturnRequest {
             String contactEmail,
             String contactPhone,
             ReturnRequestStatus status,
-            String adminNote
+            String adminNote,
+            String evidenceImageUrl
     ) {
         this.orderId = orderId;
         this.orderCode = orderCode;
@@ -108,6 +112,7 @@ public class ReturnRequest {
         this.contactPhone = contactPhone;
         this.status = status != null ? status : ReturnRequestStatus.PENDING;
         this.adminNote = adminNote;
+        this.evidenceImageUrl = evidenceImageUrl;
     }
 
     @Override

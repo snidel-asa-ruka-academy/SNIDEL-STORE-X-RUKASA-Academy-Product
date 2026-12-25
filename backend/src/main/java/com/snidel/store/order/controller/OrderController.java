@@ -5,6 +5,7 @@ import com.snidel.store.order.dto.request.CancelOrderRequest;
 import com.snidel.store.order.dto.request.GuestOrderLookupRequest;
 import com.snidel.store.order.dto.request.PlaceGuestOrderRequest;
 import com.snidel.store.order.dto.request.PlaceOrderRequest;
+import com.snidel.store.order.dto.request.UpdateShippingAddressRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.dto.response.OrderSummaryResponse;
 import com.snidel.store.order.dto.response.PlaceOrderResponse;
@@ -21,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -95,6 +97,15 @@ public class OrderController {
             @RequestBody(required = false) @Valid CancelOrderRequest request
     ) {
         return orderLifecycleService.cancelMyOrder(jwt.getSubject(), orderCode, request);
+    }
+
+    @PatchMapping("/{orderCode}/shipping-address")
+    public OrderDetailResponse updateShippingAddress(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String orderCode,
+            @Valid @RequestBody UpdateShippingAddressRequest request
+    ) {
+        return orderLifecycleService.updateShippingAddress(orderCode, jwt.getSubject(), request);
     }
 
     @PostMapping("/{orderCode}/payment/retry")

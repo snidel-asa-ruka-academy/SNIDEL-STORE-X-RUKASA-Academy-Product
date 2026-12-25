@@ -1,11 +1,15 @@
 package com.snidel.store.aftersales.service;
 
 import com.snidel.store.aftersales.domain.ReturnRequestStatus;
+import com.snidel.store.aftersales.domain.ReturnRequestType;
 import com.snidel.store.aftersales.dto.request.CreateReturnRequest;
 import com.snidel.store.aftersales.dto.request.UpdateReturnStatusRequest;
 import com.snidel.store.aftersales.dto.response.ReturnRequestResponse;
 import com.snidel.store.aftersales.entity.ReturnRequest;
 import com.snidel.store.aftersales.repository.ReturnRequestRepository;
+import com.snidel.store.catalog.domain.CatalogStatus;
+import com.snidel.store.catalog.entity.ProductVariant;
+import com.snidel.store.catalog.repository.ProductVariantRepository;
 import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.order.entity.Order;
@@ -48,6 +52,7 @@ public class ReturnRequestService {
     private final ReturnRequestRepository returnRequestRepository;
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
+    private final ProductVariantRepository productVariantRepository;
     private final IdentityApi identityApi;
 
     // ---------------------------------------------------------------------
@@ -62,6 +67,13 @@ public class ReturnRequestService {
                 || isBlank(request.reason())) {
             throw new BadRequestException(
                     "INVALID_RETURN_REQUEST", "Dữ liệu yêu cầu đổi trả không hợp lệ.", "requestedType");
+        }
+        String evidenceImageUrl = trimToNull(request.evidenceImageUrl());
+        if (evidenceImageUrl != null && !evidenceImageUrl.startsWith("https://")) {
+            throw new BadRequestException(
+                    "INVALID_EVIDENCE_URL",
+                    "Link ảnh bằng chứng phải bắt đầu bằng https://.",
+                    "evidenceImageUrl");
         }
 
         Order order = orderRepository.findByOrderCode(request.orderCode().trim())
@@ -105,6 +117,7 @@ public class ReturnRequestService {
                 .reason(request.reason().trim())
                 .contactEmail(trimToNull(request.contactEmail()))
                 .contactPhone(trimToNull(request.contactPhone()))
+                .evidenceImageUrl(evidenceImageUrl)
                 .build();
         return toResponse(returnRequestRepository.save(entity));
     }
@@ -129,7 +142,7 @@ public class ReturnRequestService {
         }
         return returnRequestRepository.findByOrderIdOrderByCreatedAtDescIdDesc(order.getId())
                 .stream()
-                .map(ReturnRequestService::toResponse)
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -143,7 +156,7 @@ public class ReturnRequestService {
                 ? returnRequestRepository.findAllByOrderByCreatedAtDescIdDesc()
                 : returnRequestRepository.findByStatusOrderByCreatedAtDescIdDesc(statusFilter);
         return requests.stream()
-                .map(ReturnRequestService::toResponse)
+                .map(this::toResponse)
                 .toList();
     }
 
@@ -220,7 +233,26 @@ public class ReturnRequestService {
                 "Không tìm thấy đơn hàng khớp với thông tin tra cứu.");
     }
 
-    private static ReturnRequestResponse toResponse(ReturnRequest request) {
+    private ReturnRequestResponse toResponse(ReturnRequest request) {
+        Boolean requestedSizeInStock = null;
+        Integer requestedSizeStockCount = null;
+        if (request.getRequestedType() == ReturnRequestType.EXCHANGE_SIZE
+                && request.getOrderItemId() != null
+                && !isBlank(request.getRequestedSize())) {
+            Long productId = orderItemRepository.findById(request.getOrderItemId())
+                    .map(OrderItem::getProductId)
+                    .orElse(null);
+            if (productId != null) {
+                int stock = productVariantRepository
+                        .findByProductIdAndSizeAndStatus(
+                                productId, request.getRequestedSize(), CatalogStatus.ACTIVE)
+                        .stream()
+                        .mapToInt(ProductVariant::getStock)
+                        .sum();
+                requestedSizeStockCount = stock;
+                requestedSizeInStock = stock > 0;
+            }
+        }
         return new ReturnRequestResponse(
                 request.getId(),
                 request.getOrderId(),
@@ -233,6 +265,9 @@ public class ReturnRequestService {
                 request.getReason(),
                 request.getContactEmail(),
                 request.getContactPhone(),
+                request.getEvidenceImageUrl(),
+                requestedSizeInStock,
+                requestedSizeStockCount,
                 request.getStatus(),
                 request.getAdminNote(),
                 request.getCreatedAt(),

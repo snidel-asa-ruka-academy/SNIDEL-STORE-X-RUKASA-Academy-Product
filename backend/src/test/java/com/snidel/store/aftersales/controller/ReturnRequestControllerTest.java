@@ -8,6 +8,7 @@ import com.snidel.store.aftersales.dto.response.ReturnRequestResponse;
 import com.snidel.store.aftersales.service.ReturnRequestService;
 import com.snidel.store.order.service.GuestOrderRateLimiter;
 import com.snidel.store.shared.config.SecurityConfig;
+import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.GlobalExceptionHandler;
 import com.snidel.store.shared.exception.NotFoundException;
 import org.junit.jupiter.api.Test;
@@ -64,7 +65,15 @@ class ReturnRequestControllerTest {
         return new ReturnRequestResponse(
                 500L, 100L, "ORD-2026-0001", 5L, "Áo tweed greige", "M",
                 ReturnRequestType.EXCHANGE_SIZE, "L", "Chật hơn dự kiến",
-                "an@example.com", "0909123456", status, null, CREATED_AT, CREATED_AT);
+                "an@example.com", "0909123456", null, null, null, status, null, CREATED_AT, CREATED_AT);
+    }
+
+    private static ReturnRequestResponse responseWithEvidence(boolean inStock, int stockCount) {
+        return new ReturnRequestResponse(
+                500L, 100L, "ORD-2026-0001", 5L, "Áo tweed greige", "M",
+                ReturnRequestType.EXCHANGE_SIZE, "L", "Chật hơn dự kiến",
+                "an@example.com", "0909123456", "https://cdn.example.com/evidence.jpg",
+                inStock, stockCount, ReturnRequestStatus.PENDING, null, CREATED_AT, CREATED_AT);
     }
 
     @Test
@@ -133,6 +142,77 @@ class ReturnRequestControllerTest {
                                 """))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    void createReturn_httpsEvidenceUrl_returnsEvidenceAndStockFields() throws Exception {
+        when(returnRequestService.createReturn(any(CreateReturnRequest.class), isNull()))
+                .thenReturn(responseWithEvidence(true, 5));
+
+        mockMvc.perform(post("/api/v1/returns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "orderCode": "ORD-2026-0001",
+                                  "orderItemId": 5,
+                                  "productName": "Áo tweed greige",
+                                  "currentSize": "M",
+                                  "requestedType": "EXCHANGE_SIZE",
+                                  "requestedSize": "L",
+                                  "reason": "Chật hơn dự kiến",
+                                  "contactEmail": "an@example.com",
+                                  "evidenceImageUrl": "https://cdn.example.com/evidence.jpg"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.evidenceImageUrl").value("https://cdn.example.com/evidence.jpg"))
+                .andExpect(jsonPath("$.requestedSizeInStock").value(true))
+                .andExpect(jsonPath("$.requestedSizeStockCount").value(5));
+    }
+
+    @Test
+    void createReturn_nonHttpsEvidenceUrl_returns400InvalidEvidenceUrl() throws Exception {
+        when(returnRequestService.createReturn(any(CreateReturnRequest.class), isNull()))
+                .thenThrow(new BadRequestException(
+                        "INVALID_EVIDENCE_URL",
+                        "Link ảnh bằng chứng phải bắt đầu bằng https://.",
+                        "evidenceImageUrl"));
+
+        mockMvc.perform(post("/api/v1/returns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "orderCode": "ORD-2026-0001",
+                                  "productName": "Áo tweed greige",
+                                  "requestedType": "EXCHANGE_SIZE",
+                                  "requestedSize": "L",
+                                  "reason": "Chật hơn dự kiến",
+                                  "contactEmail": "an@example.com",
+                                  "evidenceImageUrl": "http://cdn.example.com/evidence.jpg"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_EVIDENCE_URL"));
+    }
+
+    @Test
+    void createReturn_evidenceUrlTooLong_returns400ValidationError() throws Exception {
+        String tooLongUrl = "https://cdn.example.com/" + "a".repeat(500);
+
+        mockMvc.perform(post("/api/v1/returns")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "orderCode": "ORD-2026-0001",
+                                  "productName": "Áo tweed greige",
+                                  "requestedType": "RETURN_REFUND",
+                                  "reason": "Không vừa",
+                                  "evidenceImageUrl": "%s"
+                                }
+                                """.formatted(tooLongUrl)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(returnRequestService);
     }
 
     @Test
@@ -208,7 +288,7 @@ class ReturnRequestControllerTest {
         ReturnRequestResponse approved = new ReturnRequestResponse(
                 500L, 100L, "ORD-2026-0001", 5L, "Áo tweed greige", "M",
                 ReturnRequestType.EXCHANGE_SIZE, "L", "Chật hơn dự kiến",
-                "an@example.com", "0909123456", ReturnRequestStatus.APPROVED, "Đã liên hệ khách",
+                "an@example.com", "0909123456", null, true, 4, ReturnRequestStatus.APPROVED, "Đã liên hệ khách",
                 CREATED_AT, CREATED_AT);
         when(returnRequestService.updateStatus(eq(500L), any(UpdateReturnStatusRequest.class)))
                 .thenReturn(approved);

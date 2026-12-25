@@ -7,13 +7,16 @@ import com.snidel.store.catalog.api.VariantSnapshot;
 import com.snidel.store.identity.api.AddressSnapshot;
 import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
+import com.snidel.store.order.domain.ActorType;
 import com.snidel.store.order.domain.OrderStateMachine;
+import com.snidel.store.order.domain.ShipmentStatus;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.dto.request.CancelOrderRequest;
 import com.snidel.store.order.dto.request.GuestOrderItemInput;
 import com.snidel.store.order.dto.request.GuestOrderLookupRequest;
 import com.snidel.store.order.dto.request.PlaceGuestOrderRequest;
 import com.snidel.store.order.dto.request.PlaceOrderRequest;
+import com.snidel.store.order.dto.request.UpdateShippingAddressRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.dto.response.PlaceOrderResponse;
 import com.snidel.store.order.listener.PaymentWebhookVerifiedListener;
@@ -60,6 +63,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -281,6 +285,106 @@ class OrderServiceTest {
         when(orderRepository.findByIdForUpdate(4L)).thenReturn(Optional.of(expired));
         paymentWebhookVerifiedListener.onPaymentWebhookVerified(new PaymentWebhookVerifiedEvent(4L, "SO-2026-444444", 10L, new BigDecimal("2000000"), false));
         assertThat(expired.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
+    }
+
+    private Order ownedOrder(String code, OrderStatus status) {
+        Order order = Order.builder()
+                .orderCode(code)
+                .userId(1L)
+                .status(status)
+                .paymentMethod(PaymentMethod.COD)
+                .subtotal(new BigDecimal("1000000"))
+                .shippingFee(new BigDecimal("30000"))
+                .totalAmount(new BigDecimal("1030000"))
+                .recipientName("Anh")
+                .recipientPhone("0909123456")
+                .shippingAddressSnapshot("Q1")
+                .build();
+        order.setId(10L);
+        return order;
+    }
+
+    private void stubDetailLookups(Long orderId) {
+        when(orderItemRepository.findByOrderIdOrderByIdAsc(orderId)).thenReturn(List.of());
+        when(shipmentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(orderId)).thenReturn(List.of());
+        when(historyRepository.findByOrderIdOrderByCreatedAtAscIdAsc(orderId)).thenReturn(List.of());
+    }
+
+    @Test
+    void updateShippingAddress_onPendingAndConfirmed_updatesFieldsAndRecordsHistory() {
+        when(identityApi.requireActiveUser("uid-1"))
+                .thenReturn(new AuthenticatedUser(1L, "uid-1", "a@snidel.vn", "Anh", "CUSTOMER", false));
+
+        for (OrderStatus status : List.of(OrderStatus.PENDING, OrderStatus.CONFIRMED)) {
+            Order order = ownedOrder("SO-2026-666666", status);
+            when(orderRepository.findByOrderCodeForUpdate("SO-2026-666666")).thenReturn(Optional.of(order));
+            stubDetailLookups(10L);
+
+            OrderDetailResponse res = lifecycleService.updateShippingAddress(
+                    "SO-2026-666666", "uid-1",
+                    new UpdateShippingAddressRequest("My", "0912345678", "1 Le Loi, Q1", "Giao giờ hành chính"));
+
+            assertThat(res.recipientName()).isEqualTo("My");
+            assertThat(res.recipientPhone()).isEqualTo("0912345678");
+            assertThat(res.shippingAddress()).isEqualTo("1 Le Loi, Q1");
+            assertThat(res.note()).isEqualTo("Giao giờ hành chính");
+            assertThat(order.getStatus()).isEqualTo(status);
+            verify(orderRepository, org.mockito.Mockito.atLeast(1)).save(order);
+            verify(historyRepository, org.mockito.Mockito.atLeast(1)).save(org.mockito.ArgumentMatchers.argThat(h ->
+                    h.getFromStatus() == status
+                            && h.getToStatus() == status
+                            && h.getActorType() == ActorType.CUSTOMER
+                            && h.getActorUserId().equals(1L)
+                            && "Khách cập nhật địa chỉ/thông tin nhận hàng".equals(h.getReason())));
+        }
+    }
+
+    @Test
+    void updateShippingAddress_whenNonOwner_throws404() {
+        when(identityApi.requireActiveUser("uid-2"))
+                .thenReturn(new AuthenticatedUser(2L, "uid-2", "b@snidel.vn", "Binh", "CUSTOMER", false));
+        Order order = ownedOrder("SO-2026-777777", OrderStatus.PENDING);
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-777777")).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> lifecycleService.updateShippingAddress(
+                "SO-2026-777777", "uid-2",
+                new UpdateShippingAddressRequest("My", "0912345678", "1 Le Loi", null)))
+                .isInstanceOf(NotFoundException.class);
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void updateShippingAddress_whenAlreadyDispatchedOrCompleted_throws409() {
+        when(identityApi.requireActiveUser("uid-1"))
+                .thenReturn(new AuthenticatedUser(1L, "uid-1", "a@snidel.vn", "Anh", "CUSTOMER", false));
+
+        for (OrderStatus status : List.of(OrderStatus.SHIPPING, OrderStatus.COMPLETED)) {
+            Order order = ownedOrder("SO-2026-888888", status);
+            when(orderRepository.findByOrderCodeForUpdate("SO-2026-888888")).thenReturn(Optional.of(order));
+
+            assertThatThrownBy(() -> lifecycleService.updateShippingAddress(
+                    "SO-2026-888888", "uid-1",
+                    new UpdateShippingAddressRequest("My", "0912345678", "1 Le Loi", null)))
+                    .isInstanceOf(ConflictException.class)
+                    .extracting("code").isEqualTo("ORDER_ALREADY_DISPATCHED");
+        }
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void updateShippingAddress_whenInTransitShipmentExists_throws409() {
+        when(identityApi.requireActiveUser("uid-1"))
+                .thenReturn(new AuthenticatedUser(1L, "uid-1", "a@snidel.vn", "Anh", "CUSTOMER", false));
+        Order order = ownedOrder("SO-2026-999999", OrderStatus.CONFIRMED);
+        when(orderRepository.findByOrderCodeForUpdate("SO-2026-999999")).thenReturn(Optional.of(order));
+        when(shipmentRepository.existsByOrderIdAndStatus(10L, ShipmentStatus.IN_TRANSIT)).thenReturn(true);
+
+        assertThatThrownBy(() -> lifecycleService.updateShippingAddress(
+                "SO-2026-999999", "uid-1",
+                new UpdateShippingAddressRequest("My", "0912345678", "1 Le Loi", null)))
+                .isInstanceOf(ConflictException.class)
+                .extracting("code").isEqualTo("ORDER_ALREADY_DISPATCHED");
+        verify(orderRepository, never()).save(any());
     }
 
     @Test

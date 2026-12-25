@@ -72,18 +72,12 @@ class MerchandisingControllerTest {
     }
 
     @Test
-    void merchandising_asStaff_returns200() throws Exception {
-        when(merchandisingInsightsService.getInsights()).thenReturn(sampleInsights());
-
+    void merchandising_asStaff_returns403() throws Exception {
         mockMvc.perform(get("/api/v1/admin/insights/merchandising")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.fitAlerts[0].productId").value(1))
-                .andExpect(jsonPath("$.fitAlerts[0].skewType").value("RUNS_SMALL"))
-                .andExpect(jsonPath("$.fitAlerts[0].skewPct").value(60))
-                .andExpect(jsonPath("$.fitAlerts[0].isStrongAlert").value(true))
-                .andExpect(jsonPath("$.restockPriority[0].productId").value(2))
-                .andExpect(jsonPath("$.restockPriority[0].demandScore").value(15));
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verifyNoInteractions(merchandisingInsightsService);
     }
 
     @Test

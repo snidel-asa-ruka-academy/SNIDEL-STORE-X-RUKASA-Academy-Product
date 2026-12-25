@@ -11,6 +11,7 @@ import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.identity.entity.User;
 import com.snidel.store.identity.repository.UserRepository;
 import com.snidel.store.lookbook.dto.request.CreateLookbookRequest;
+import com.snidel.store.lookbook.dto.response.AdminLookbookResponse;
 import com.snidel.store.lookbook.dto.response.LookbookResponse;
 import com.snidel.store.lookbook.entity.UserLookbook;
 import com.snidel.store.lookbook.entity.UserLookbookItem;
@@ -277,6 +278,33 @@ class UserLookbookServiceTest {
                 .extracting("code").isEqualTo("LOOKBOOK_NOT_FOUND");
         verify(lookbookRepository, never()).delete(any());
         verify(itemRepository, never()).deleteByLookbookId(any());
+    }
+
+    @Test
+    void listAdminLookbooks_usesGroupedCounts() {
+        UserLookbook first = lookbook(true);
+        UserLookbook second = lookbook(false);
+        second.setId(51L);
+        when(lookbookRepository.findAllByOrderByCreatedAtDescIdDesc()).thenReturn(List.of(first, second));
+        User creator = User.builder().firebaseUid("fire-uid-1").email("an@example.com").fullName("Nguyen An").build();
+        creator.setId(USER_ID);
+        when(userRepository.findAllById(List.of(USER_ID))).thenReturn(List.of(creator));
+        when(itemRepository.countGroupedByLookbookIdIn(List.of(50L, 51L)))
+                .thenReturn(List.<Object[]>of(new Object[]{50L, 3L}, new Object[]{51L, 0L}));
+        when(lookbookReferralRepository.countGroupedByLookbookIdIn(List.of(50L, 51L)))
+                .thenReturn(List.<Object[]>of(new Object[]{50L, 4L}));
+
+        List<AdminLookbookResponse> result = service.listAdminLookbooks();
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).itemCount()).isEqualTo(3L);
+        assertThat(result.get(0).referralCount()).isEqualTo(4L);
+        assertThat(result.get(1).itemCount()).isZero();
+        assertThat(result.get(1).referralCount()).isZero();
+        verify(itemRepository).countGroupedByLookbookIdIn(List.of(50L, 51L));
+        verify(lookbookReferralRepository).countGroupedByLookbookIdIn(List.of(50L, 51L));
+        verify(itemRepository, never()).countByLookbookId(any());
+        verify(lookbookReferralRepository, never()).countByLookbookId(any());
     }
 
     @Test

@@ -7,6 +7,9 @@ import com.snidel.store.aftersales.dto.request.UpdateReturnStatusRequest;
 import com.snidel.store.aftersales.dto.response.ReturnRequestResponse;
 import com.snidel.store.aftersales.entity.ReturnRequest;
 import com.snidel.store.aftersales.repository.ReturnRequestRepository;
+import com.snidel.store.catalog.domain.CatalogStatus;
+import com.snidel.store.catalog.entity.ProductVariant;
+import com.snidel.store.catalog.repository.ProductVariantRepository;
 import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.order.entity.Order;
@@ -45,6 +48,8 @@ class ReturnRequestServiceTest {
     private OrderRepository orderRepository;
     @Mock
     private OrderItemRepository orderItemRepository;
+    @Mock
+    private ProductVariantRepository productVariantRepository;
     @Mock
     private IdentityApi identityApi;
 
@@ -105,8 +110,21 @@ class ReturnRequestServiceTest {
                 "L",
                 "Chật hơn dự kiến",
                 email,
-                phone
+                phone,
+                null
         );
+    }
+
+    private static ProductVariant variant(long productId, String size, int stock) {
+        return ProductVariant.builder()
+                .productId(productId)
+                .sku("SKU-" + productId + "-" + size + "-" + stock)
+                .colorName("Greige")
+                .size(size)
+                .price(new BigDecimal("1000000"))
+                .stock(stock)
+                .status(CatalogStatus.ACTIVE)
+                .build();
     }
 
     private static ReturnRequest savedEntity(ReturnRequestStatus status) {
@@ -220,7 +238,7 @@ class ReturnRequestServiceTest {
 
         CreateReturnRequest request = new CreateReturnRequest(
                 ORDER_CODE, 5L, null, null, ReturnRequestType.RETURN_REFUND, null,
-                "Không vừa", "an@example.com", null);
+                "Không vừa", "an@example.com", null, null);
 
         assertThatThrownBy(() -> service.createReturn(request, null))
                 .isInstanceOf(BadRequestException.class)
@@ -236,7 +254,7 @@ class ReturnRequestServiceTest {
 
         CreateReturnRequest request = new CreateReturnRequest(
                 ORDER_CODE, 5L, null, null, ReturnRequestType.DEFECT_REPORT, null,
-                "Đường may bị lỗi", "an@example.com", null);
+                "Đường may bị lỗi", "an@example.com", null, null);
 
         ReturnRequestResponse res = service.createReturn(request, null);
 
@@ -252,10 +270,119 @@ class ReturnRequestServiceTest {
 
         CreateReturnRequest request = new CreateReturnRequest(
                 ORDER_CODE, null, "  ", null, ReturnRequestType.RETURN_REFUND, null,
-                "Không vừa", "an@example.com", null);
+                "Không vừa", "an@example.com", null, null);
 
         assertThatThrownBy(() -> service.createReturn(request, null))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void createReturn_httpsEvidenceUrl_isTrimmedAndPersisted() {
+        when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(guestOrder()));
+        stubSave();
+
+        CreateReturnRequest request = new CreateReturnRequest(
+                ORDER_CODE, null, "Áo tweed greige", "M", ReturnRequestType.EXCHANGE_SIZE, "L",
+                "Chật hơn dự kiến", "an@example.com", null,
+                "  https://cdn.example.com/evidence/photo.jpg  ");
+
+        ReturnRequestResponse res = service.createReturn(request, null);
+
+        assertThat(res.evidenceImageUrl()).isEqualTo("https://cdn.example.com/evidence/photo.jpg");
+    }
+
+    @Test
+    void createReturn_blankEvidenceUrl_isIgnored() {
+        when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(guestOrder()));
+        stubSave();
+
+        CreateReturnRequest request = new CreateReturnRequest(
+                ORDER_CODE, null, "Áo tweed greige", "M", ReturnRequestType.EXCHANGE_SIZE, "L",
+                "Chật hơn dự kiến", "an@example.com", null, "   ");
+
+        ReturnRequestResponse res = service.createReturn(request, null);
+
+        assertThat(res.evidenceImageUrl()).isNull();
+    }
+
+    @Test
+    void createReturn_nonHttpsEvidenceUrl_throwsBadRequestWithInvalidEvidenceUrl() {
+        CreateReturnRequest request = new CreateReturnRequest(
+                ORDER_CODE, null, "Áo tweed greige", "M", ReturnRequestType.EXCHANGE_SIZE, "L",
+                "Chật hơn dự kiến", "an@example.com", null, "http://cdn.example.com/evidence.jpg");
+
+        assertThatThrownBy(() -> service.createReturn(request, null))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("https://")
+                .extracting("code")
+                .isEqualTo("INVALID_EVIDENCE_URL");
+        verifyNoInteractions(orderRepository, returnRequestRepository);
+    }
+
+    @Test
+    void createReturn_exchangeSizeWithStock_setsRequestedSizeInStockAndCount() {
+        when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(guestOrder()));
+        when(orderItemRepository.findById(5L)).thenReturn(Optional.of(item(5L, 100L)));
+        when(productVariantRepository.findByProductIdAndSizeAndStatus(11L, "L", CatalogStatus.ACTIVE))
+                .thenReturn(List.of(variant(11L, "L", 2), variant(11L, "L", 3)));
+        stubSave();
+
+        CreateReturnRequest request = new CreateReturnRequest(
+                ORDER_CODE, 5L, null, null, ReturnRequestType.EXCHANGE_SIZE, "L",
+                "Chật hơn dự kiến", "an@example.com", null, null);
+
+        ReturnRequestResponse res = service.createReturn(request, null);
+
+        assertThat(res.requestedSizeInStock()).isTrue();
+        assertThat(res.requestedSizeStockCount()).isEqualTo(5);
+        verify(productVariantRepository).findByProductIdAndSizeAndStatus(11L, "L", CatalogStatus.ACTIVE);
+    }
+
+    @Test
+    void createReturn_exchangeSizeOutOfStock_setsRequestedSizeInStockFalseAndZero() {
+        when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(guestOrder()));
+        when(orderItemRepository.findById(5L)).thenReturn(Optional.of(item(5L, 100L)));
+        when(productVariantRepository.findByProductIdAndSizeAndStatus(11L, "L", CatalogStatus.ACTIVE))
+                .thenReturn(List.of());
+        stubSave();
+
+        CreateReturnRequest request = new CreateReturnRequest(
+                ORDER_CODE, 5L, null, null, ReturnRequestType.EXCHANGE_SIZE, "L",
+                "Chật hơn dự kiến", "an@example.com", null, null);
+
+        ReturnRequestResponse res = service.createReturn(request, null);
+
+        assertThat(res.requestedSizeInStock()).isFalse();
+        assertThat(res.requestedSizeStockCount()).isZero();
+    }
+
+    @Test
+    void createReturn_nonExchangeType_leavesStockFieldsNull() {
+        when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(guestOrder()));
+        when(orderItemRepository.findById(5L)).thenReturn(Optional.of(item(5L, 100L)));
+        stubSave();
+
+        CreateReturnRequest request = new CreateReturnRequest(
+                ORDER_CODE, 5L, null, null, ReturnRequestType.RETURN_REFUND, "L",
+                "Không vừa", "an@example.com", null, null);
+
+        ReturnRequestResponse res = service.createReturn(request, null);
+
+        assertThat(res.requestedSizeInStock()).isNull();
+        assertThat(res.requestedSizeStockCount()).isNull();
+        verifyNoInteractions(productVariantRepository);
+    }
+
+    @Test
+    void createReturn_exchangeSizeWithoutOrderItem_leavesStockFieldsNull() {
+        when(orderRepository.findByOrderCode(ORDER_CODE)).thenReturn(Optional.of(guestOrder()));
+        stubSave();
+
+        ReturnRequestResponse res = service.createReturn(guestRequest("an@example.com", null), null);
+
+        assertThat(res.requestedSizeInStock()).isNull();
+        assertThat(res.requestedSizeStockCount()).isNull();
+        verifyNoInteractions(productVariantRepository);
     }
 
     @Test

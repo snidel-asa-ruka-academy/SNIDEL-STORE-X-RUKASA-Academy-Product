@@ -34,6 +34,9 @@ public record CreateReturnRequest(
         String contactEmail,
 
         @Size(max = 20, message = "Số điện thoại tối đa 20 ký tự.")
-        String contactPhone
+        String contactPhone,
+
+        @Size(max = 500, message = "Link ảnh bằng chứng tối đa 500 ký tự.")
+        String evidenceImageUrl
 ) {
 }

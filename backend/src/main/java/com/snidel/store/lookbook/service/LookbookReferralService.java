@@ -8,9 +8,11 @@ import com.snidel.store.lookbook.entity.LookbookReferral;
 import com.snidel.store.lookbook.entity.UserLookbook;
 import com.snidel.store.lookbook.repository.LookbookReferralRepository;
 import com.snidel.store.lookbook.repository.UserLookbookRepository;
+import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.entity.Order;
 import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.shared.exception.BadRequestException;
+import com.snidel.store.shared.exception.ForbiddenException;
 import com.snidel.store.shared.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,17 +34,30 @@ public class LookbookReferralService {
 
     @Transactional
     public LookbookReferralResponse record(String firebaseUid, RecordLookbookReferralRequest request) {
-        identityApi.requireActiveUser(firebaseUid);
+        AuthenticatedUser user = identityApi.requireActiveUser(firebaseUid);
         String shareSlug = request.shareSlug().trim();
         String orderCode = request.orderCode().trim();
 
         UserLookbook lookbook = lookbookRepository.findByShareSlug(shareSlug)
+                .filter(UserLookbook::isPublic)
                 .orElseThrow(() -> new NotFoundException("LOOKBOOK_NOT_FOUND", "Không tìm thấy lookbook."));
         Order order = orderRepository.findByOrderCode(orderCode)
                 .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
 
-        // ponytail: guest orders (buyer_user_id NULL) cannot be self-referral matched; add email match when guest lookbooks exist.
-        if (order.getUserId() != null && Objects.equals(order.getUserId(), lookbook.getUserId())) {
+        if (!Objects.equals(order.getUserId(), user.id())) {
+            throw new ForbiddenException("FORBIDDEN", "Bạn không có quyền sử dụng đơn hàng này.");
+        }
+
+        OrderStatus status = order.getStatus();
+        if (status == OrderStatus.CANCELLED || status == OrderStatus.REJECTED || status == OrderStatus.DELIVERY_FAILED) {
+            throw new BadRequestException(
+                    "ORDER_NOT_ELIGIBLE",
+                    "Đơn hàng đã hủy hoặc không đủ điều kiện để ghi nhận giới thiệu.",
+                    "orderCode"
+            );
+        }
+
+        if (Objects.equals(order.getUserId(), lookbook.getUserId())) {
             throw new BadRequestException("SELF_REFERRAL", "Không thể ghi nhận giới thiệu từ chính đơn hàng của chủ lookbook.", "orderCode");
         }
 

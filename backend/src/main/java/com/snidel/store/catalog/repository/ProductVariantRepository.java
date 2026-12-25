@@ -17,6 +17,8 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     List<ProductVariant> findByProductIdAndStatusOrderByIdAsc(Long productId, CatalogStatus status);
 
+    List<ProductVariant> findByProductIdAndSizeAndStatus(Long productId, String size, CatalogStatus status);
+
     List<ProductVariant> findByProductIdOrderByIdAsc(Long productId);
 
     List<ProductVariant> findByIdIn(Collection<Long> ids);

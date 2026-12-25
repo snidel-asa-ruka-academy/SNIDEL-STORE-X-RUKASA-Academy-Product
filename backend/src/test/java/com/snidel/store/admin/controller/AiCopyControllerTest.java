@@ -75,7 +75,7 @@ class AiCopyControllerTest {
                         .param("productName", "Váy hoa nhí")
                         .param("editionCode", "1023")
                         .with(jwt().jwt(j -> j.subject("staff-1"))
-                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.description").value("Váy liền hoa nhí dáng midi phóng khoáng."))
                 .andExpect(jsonPath("$.stylingNote").value("Phối cùng blazer mỏng cho tinh thần Street × Formal."))
@@ -90,7 +90,7 @@ class AiCopyControllerTest {
         mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
                         .file(validJpeg())
                         .with(jwt().jwt(j -> j.subject("staff-1"))
-                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("AI_COPY_NOT_CONFIGURED"));
     }
@@ -103,7 +103,7 @@ class AiCopyControllerTest {
         mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
                         .file(gif)
                         .with(jwt().jwt(j -> j.subject("staff-1"))
-                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_IMAGE_TYPE"));
 
@@ -113,7 +113,7 @@ class AiCopyControllerTest {
         mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
                         .file(fakeJpeg)
                         .with(jwt().jwt(j -> j.subject("staff-1"))
-                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_IMAGE_TYPE"));
 
@@ -124,7 +124,7 @@ class AiCopyControllerTest {
     void aiCopy_missingOrOversizedImage_returns400() throws Exception {
         mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
                         .with(jwt().jwt(j -> j.subject("staff-1"))
-                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_IMAGE"));
 
@@ -136,7 +136,7 @@ class AiCopyControllerTest {
         mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
                         .file(huge)
                         .with(jwt().jwt(j -> j.subject("staff-1"))
-                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("IMAGE_TOO_LARGE"));
     }
@@ -149,10 +149,34 @@ class AiCopyControllerTest {
         mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
                         .file(validJpeg())
                         .with(jwt().jwt(j -> j.subject("staff-1"))
-                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string(HttpHeaders.RETRY_AFTER, "42"))
                 .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+    }
+
+    @Test
+    void aiCopy_asStaff_returns403() throws Exception {
+        mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
+                        .file(validJpeg())
+                        .with(jwt().jwt(j -> j.subject("staff-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        verifyNoInteractions(geminiLlmClient);
+    }
+
+    @Test
+    void aiCopy_invalidEditionCode_returns400() throws Exception {
+        mockMvc.perform(multipart("/api/v1/admin/catalog/ai-copy")
+                        .file(validJpeg())
+                        .param("productName", "Váy hoa nhí")
+                        .param("editionCode", "9999")
+                        .with(jwt().jwt(j -> j.subject("admin-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_EDITION_CODE"));
+        verifyNoInteractions(geminiLlmClient);
     }
 
     @Test
