@@ -115,9 +115,12 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/products/*/reviews/eligibility").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/lookbooks/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/gifts/me").authenticated()
                         .requestMatchers("/api/v1/lookbooks/referrals/**").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/categories",
+                                "/api/v1/gifts/*",
+                                "/api/v1/fit-check/*",
                                 "/api/v1/lookbooks/*",
                                 "/api/v1/products",
                                 "/api/v1/products/*/reviews",
@@ -128,6 +131,9 @@ public class SecurityConfig {
                                 "/api/v1/voice/status"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST,
+                                "/api/v1/gifts/*/claim",
+                                "/api/v1/fit-check",
+                                "/api/v1/fit-check/*/votes",
                                 "/api/v1/orders/guest",
                                 "/api/v1/orders/guest/lookup",
                                 "/api/v1/orders/guest/payment-status",

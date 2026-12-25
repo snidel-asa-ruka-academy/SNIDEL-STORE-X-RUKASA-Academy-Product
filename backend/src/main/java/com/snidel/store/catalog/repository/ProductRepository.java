@@ -63,6 +63,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     Optional<Product> findBySlugAndStatusAndDeletedAtIsNull(String slug, CatalogStatus status);
 
+    List<Product> findBySlugInAndStatusAndDeletedAtIsNull(Collection<String> slugs, CatalogStatus status);
+
     List<Product> findByStatusAndDeletedAtIsNullOrderByIdAsc(CatalogStatus status);
 
     Optional<Product> findByIdAndDeletedAtIsNull(Long id);
