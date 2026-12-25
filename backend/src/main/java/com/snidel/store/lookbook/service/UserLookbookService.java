@@ -10,6 +10,7 @@ import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.identity.entity.User;
 import com.snidel.store.identity.repository.UserRepository;
 import com.snidel.store.lookbook.dto.request.CreateLookbookRequest;
+import com.snidel.store.lookbook.dto.response.AdminLookbookResponse;
 import com.snidel.store.lookbook.dto.response.LookbookItemResponse;
 import com.snidel.store.lookbook.dto.response.LookbookResponse;
 import com.snidel.store.lookbook.entity.UserLookbook;
@@ -164,6 +165,58 @@ public class UserLookbookService {
         lookbookRepository.delete(lookbook);
     }
 
+    // ---------------------------------------------------------------------
+    // Admin operations
+    // ---------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<AdminLookbookResponse> listAdminLookbooks() {
+        List<UserLookbook> lookbooks = lookbookRepository.findAllByOrderByCreatedAtDescIdDesc();
+        if (lookbooks.isEmpty()) {
+            return List.of();
+        }
+        List<Long> userIds = lookbooks.stream()
+                .map(UserLookbook::getUserId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, User> usersById = userIds.isEmpty()
+                ? Map.of()
+                : userRepository.findAllById(userIds).stream()
+                        .collect(Collectors.toMap(User::getId, Function.identity(), (a, b) -> a));
+        return lookbooks.stream()
+                .map(lookbook -> toAdminResponse(
+                        lookbook,
+                        usersById.get(lookbook.getUserId()),
+                        itemRepository.countByLookbookId(lookbook.getId()),
+                        lookbookReferralRepository.countByLookbookId(lookbook.getId())
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public AdminLookbookResponse updateLookbookVisibility(Long id, boolean isPublic) {
+        UserLookbook lookbook = lookbookRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("LOOKBOOK_NOT_FOUND", "Không tìm thấy lookbook."));
+        lookbook.setPublic(isPublic);
+        UserLookbook saved = lookbookRepository.save(lookbook);
+        User creator = saved.getUserId() == null ? null : userRepository.findById(saved.getUserId()).orElse(null);
+        return toAdminResponse(
+                saved,
+                creator,
+                itemRepository.countByLookbookId(saved.getId()),
+                lookbookReferralRepository.countByLookbookId(saved.getId())
+        );
+    }
+
+    @Transactional
+    public void adminDelete(Long id) {
+        UserLookbook lookbook = lookbookRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("LOOKBOOK_NOT_FOUND", "Không tìm thấy lookbook."));
+        itemRepository.deleteByLookbookId(lookbook.getId());
+        lookbookRepository.delete(lookbook);
+    }
+
     private static List<Long> validateProductIds(List<Long> productIds) {
         if (productIds == null || productIds.size() < MIN_PRODUCTS || productIds.size() > MAX_PRODUCTS) {
             throw new BadRequestException(
@@ -300,6 +353,27 @@ public class UserLookbookService {
                 totalPrice,
                 lookbook.getCreatedAt(),
                 referralCount
+        );
+    }
+
+    private static AdminLookbookResponse toAdminResponse(
+            UserLookbook lookbook,
+            User creator,
+            long itemCount,
+            long referralCount
+    ) {
+        return new AdminLookbookResponse(
+                lookbook.getId(),
+                lookbook.getShareSlug(),
+                lookbook.getTitle(),
+                lookbook.getEditionCode(),
+                creator != null ? creator.getFullName() : null,
+                creator != null ? creator.getEmail() : null,
+                itemCount,
+                lookbook.getViewCount(),
+                referralCount,
+                lookbook.isPublic(),
+                lookbook.getCreatedAt()
         );
     }
 

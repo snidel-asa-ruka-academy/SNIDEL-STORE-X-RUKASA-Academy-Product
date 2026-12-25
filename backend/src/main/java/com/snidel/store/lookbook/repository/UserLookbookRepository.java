@@ -17,6 +17,8 @@ public interface UserLookbookRepository extends JpaRepository<UserLookbook, Long
 
     List<UserLookbook> findByUserIdOrderByCreatedAtDescIdDesc(Long userId);
 
+    List<UserLookbook> findAllByOrderByCreatedAtDescIdDesc();
+
     Optional<UserLookbook> findByIdAndUserId(Long id, Long userId);
 
     @Modifying(flushAutomatically = true)

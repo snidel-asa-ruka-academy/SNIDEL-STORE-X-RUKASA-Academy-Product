@@ -13,4 +13,6 @@ public interface UserLookbookItemRepository extends JpaRepository<UserLookbookIt
     List<UserLookbookItem> findByLookbookIdInOrderByLookbookIdAscDisplayOrderAscIdAsc(Collection<Long> lookbookIds);
 
     void deleteByLookbookId(Long lookbookId);
+
+    long countByLookbookId(Long lookbookId);
 }
