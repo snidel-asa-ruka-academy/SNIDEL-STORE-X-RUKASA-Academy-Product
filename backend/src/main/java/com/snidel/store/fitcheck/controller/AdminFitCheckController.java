@@ -12,7 +12,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin/fit-check")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'CSKH', 'MERCHANDISER')")
 @RequiredArgsConstructor
 public class AdminFitCheckController {
 

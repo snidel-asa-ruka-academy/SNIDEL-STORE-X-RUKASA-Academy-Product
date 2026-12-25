@@ -13,6 +13,8 @@ public interface LookbookReferralRepository extends JpaRepository<LookbookReferr
 
     Optional<LookbookReferral> findByShareSlugAndOrderCode(String shareSlug, String orderCode);
 
+    List<LookbookReferral> findByOrderCodeAndStatus(String orderCode, String status);
+
     List<LookbookReferral> findByLookbookIdInOrderByCreatedAtDescIdDesc(Collection<Long> lookbookIds);
 
     long countByLookbookId(Long lookbookId);

@@ -18,7 +18,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Query("""
             SELECT new com.snidel.store.catalog.repository.ProductListRow(
-                p.id, p.name, p.slug, c.name, p.editionCode, p.editLabel, p.basePrice, p.status
+                p.id, p.name, p.slug, c.name, p.editionCode, p.editLabel, p.basePrice, p.status,
+                p.isPreorder, p.preorderReleaseAt, p.preorderDepositPercent
             )
             FROM Product p
             JOIN Category c ON c.id = p.categoryId
@@ -53,7 +54,8 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Query("""
             SELECT new com.snidel.store.catalog.repository.ProductListRow(
-                p.id, p.name, p.slug, c.name, p.editionCode, p.editLabel, p.basePrice, p.status
+                p.id, p.name, p.slug, c.name, p.editionCode, p.editLabel, p.basePrice, p.status,
+                p.isPreorder, p.preorderReleaseAt, p.preorderDepositPercent
             )
             FROM Product p
             JOIN Category c ON c.id = p.categoryId

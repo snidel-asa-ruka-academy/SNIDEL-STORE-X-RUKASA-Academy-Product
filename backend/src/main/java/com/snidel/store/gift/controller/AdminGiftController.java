@@ -13,7 +13,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin/gifts")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'CSKH', 'MERCHANDISER')")
 @RequiredArgsConstructor
 public class AdminGiftController {
 

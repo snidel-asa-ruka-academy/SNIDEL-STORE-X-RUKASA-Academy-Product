@@ -1,7 +1,10 @@
 package com.snidel.store.gift.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+
+import java.time.Instant;
 
 public record CreateGiftRequest(
         @NotBlank(message = "Tên người gửi không được để trống.")
@@ -20,6 +23,22 @@ public record CreateGiftRequest(
         String productSlug,
 
         @Size(max = 16, message = "Mã bộ sưu tập tối đa 16 ký tự.")
-        String editionCode
+        String editionCode,
+
+        @Pattern(regexp = "^(1023|1201)$", message = "Mẫu thiệp chỉ hỗ trợ 1023 hoặc 1201.")
+        String cardTheme,
+
+        Instant scheduledSendAt,
+
+        Boolean prepaid
 ) {
+    public CreateGiftRequest(
+            String senderName,
+            String recipientName,
+            String giftMessage,
+            String productSlug,
+            String editionCode
+    ) {
+        this(senderName, recipientName, giftMessage, productSlug, editionCode, null, null, null);
+    }
 }

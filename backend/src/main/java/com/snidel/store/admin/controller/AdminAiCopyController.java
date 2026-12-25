@@ -22,7 +22,7 @@ import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/admin/catalog")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'MERCHANDISER')")
 @RequiredArgsConstructor
 public class AdminAiCopyController {
 

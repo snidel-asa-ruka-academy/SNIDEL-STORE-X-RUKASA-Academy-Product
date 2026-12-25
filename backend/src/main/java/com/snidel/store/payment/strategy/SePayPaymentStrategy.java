@@ -29,7 +29,37 @@ public class SePayPaymentStrategy implements PaymentStrategy {
 
     @Override
     public PaymentSessionResponse initiate(Long orderId, String orderCode, BigDecimal amount, int attempt) {
-        String merchantRequestId = orderCode + "-" + attempt;
+        return initiateInternal(
+                orderId,
+                orderCode,
+                orderCode,
+                orderCode + "-" + attempt,
+                amount,
+                "Thanh toan don hang " + orderCode
+        );
+    }
+
+    @Override
+    public PaymentSessionResponse initiateBalance(Long orderId, String orderCode, BigDecimal amount, int attempt) {
+        String invoiceCode = orderCode + "-BAL";
+        return initiateInternal(
+                orderId,
+                orderCode,
+                invoiceCode,
+                invoiceCode + "-" + attempt,
+                amount,
+                "Thanh toan phan con lai don hang " + orderCode
+        );
+    }
+
+    private PaymentSessionResponse initiateInternal(
+            Long orderId,
+            String orderCode,
+            String invoiceCode,
+            String merchantRequestId,
+            BigDecimal amount,
+            String description
+    ) {
         PaymentTransaction tx = PaymentTransaction.builder()
                 .orderId(orderId)
                 .orderCode(orderCode)
@@ -47,8 +77,8 @@ public class SePayPaymentStrategy implements PaymentStrategy {
         fields.put("merchant", sePayProperties.merchantId());
         fields.put("currency", "VND");
         fields.put("operation", "PURCHASE");
-        fields.put("order_description", "Thanh toan don hang " + orderCode);
-        fields.put("order_invoice_number", orderCode);
+        fields.put("order_description", description);
+        fields.put("order_invoice_number", invoiceCode);
         fields.put("payment_method", "BANK_TRANSFER");
 
         String signingData = fields.entrySet().stream()

@@ -277,7 +277,7 @@ class IdentityServiceTest {
                 UserRole.CUSTOMER
         ))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("STAFF hoặc ADMIN")
+                .hasMessageContaining("STAFF, CSKH, MERCHANDISER hoặc ADMIN")
                 .extracting(ex -> ((BadRequestException) ex).getCode())
                 .isEqualTo("INVALID_STAFF_ROLE");
         verify(userRepository, never()).save(any());

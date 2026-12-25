@@ -248,10 +248,10 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
     ) {
         loadActiveUser(actorFirebaseUid);
 
-        if (role != UserRole.STAFF && role != UserRole.ADMIN) {
+        if (role == null || !role.isBackoffice()) {
             throw new BadRequestException(
                     "INVALID_STAFF_ROLE",
-                    "Chỉ hỗ trợ tạo tài khoản với vai trò STAFF hoặc ADMIN.",
+                    "Chỉ hỗ trợ tạo tài khoản với vai trò STAFF, CSKH, MERCHANDISER hoặc ADMIN.",
                     "role"
             );
         }
@@ -297,10 +297,10 @@ public class IdentityService implements IdentityApi, UserAuthorityProvider {
                     "Email hoặc mật khẩu không chính xác."
             );
         }
-        if (user.getRole() != UserRole.STAFF && user.getRole() != UserRole.ADMIN) {
+        if (user.getRole() == null || !user.getRole().isBackoffice()) {
             throw new ForbiddenException(
                     "STAFF_ONLY",
-                    "Chỉ nhân sự STAFF hoặc ADMIN được đăng nhập cổng quản trị."
+                    "Chỉ nhân sự nội bộ (STAFF, CSKH, MERCHANDISER hoặc ADMIN) được đăng nhập cổng quản trị."
             );
         }
         if (user.getStatus() == UserStatus.LOCKED) {

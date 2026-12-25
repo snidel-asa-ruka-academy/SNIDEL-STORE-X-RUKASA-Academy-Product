@@ -118,8 +118,9 @@ class LookbookReferralServiceTest {
         assertThat(response.id()).isEqualTo(1L);
         assertThat(response.shareSlug()).isEqualTo(SHARE_SLUG);
         assertThat(response.orderCode()).isEqualTo(ORDER_CODE);
-        assertThat(response.status()).isEqualTo("REWARDED");
-        assertThat(response.rewardVoucherCode()).isEqualTo("WELCOME10");
+        assertThat(response.status()).isEqualTo("PENDING_COMPLETION");
+        assertThat(response.rewardVoucherCode()).isNull();
+        assertThat(response.rewardCreditAmount()).isEqualByComparingTo("0");
         assertThat(response.createdAt()).isEqualTo(CREATED_AT);
     }
 

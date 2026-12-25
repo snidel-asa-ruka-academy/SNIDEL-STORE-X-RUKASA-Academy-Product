@@ -92,6 +92,46 @@ class SecuritySmokeTest {
         String voiceChatStream() {
             return "stream-ok";
         }
+
+        @GetMapping("/api/v1/realtime/orders/{code}/stream")
+        String orderRealtimeStream() {
+            return "order-stream-ok";
+        }
+
+        @GetMapping("/api/v1/admin/realtime/stream")
+        String adminRealtimeStream() {
+            return "admin-stream-ok";
+        }
+
+        @GetMapping("/api/v1/reservations/{token}")
+        String reservationStatus() {
+            return "reservation-ok";
+        }
+
+        @PostMapping("/api/v1/reservations")
+        String createReservation() {
+            return "reserve-ok";
+        }
+
+        @org.springframework.web.bind.annotation.DeleteMapping("/api/v1/reservations/{token}")
+        String releaseReservation() {
+            return "release-ok";
+        }
+
+        @PostMapping("/api/v1/orders/guest/realtime-ticket")
+        String guestRealtimeTicket() {
+            return "guest-ticket-ok";
+        }
+
+        @PostMapping("/api/v1/realtime/orders/{code}/ticket")
+        String orderRealtimeTicket() {
+            return "order-ticket-ok";
+        }
+
+        @PostMapping("/api/v1/admin/realtime/ticket")
+        String adminRealtimeTicket() {
+            return "admin-ticket-ok";
+        }
     }
 
     @Test
@@ -194,5 +234,54 @@ class SecuritySmokeTest {
                         throw new AssertionError("Expected public access but got " + status);
                     }
                 });
+    }
+
+    @Test
+    void realtimeStreams_withoutToken_arePublicAndReachTicketCheck() throws Exception {
+        mockMvc.perform(get("/api/v1/realtime/orders/SO-1/stream"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("order-stream-ok"));
+
+        mockMvc.perform(get("/api/v1/admin/realtime/stream"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("admin-stream-ok"));
+    }
+
+    @Test
+    void realtimeTicketEndpoints_guestIsPublic_butOrderAndAdminRequireAuth() throws Exception {
+        mockMvc.perform(post("/api/v1/orders/guest/realtime-ticket")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("guest-ticket-ok"));
+
+        mockMvc.perform(post("/api/v1/realtime/orders/SO-1/ticket"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/admin/realtime/ticket"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/admin/realtime/ticket")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_STAFF"))))
+                .andExpect(status().isOk())
+                .andExpect(content().string("admin-ticket-ok"));
+    }
+
+    @Test
+    void reservationEndpoints_arePublic() throws Exception {
+        mockMvc.perform(post("/api/v1/reservations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("reserve-ok"));
+
+        mockMvc.perform(get("/api/v1/reservations/tok"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("reservation-ok"));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/reservations/tok"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("release-ok"));
     }
 }

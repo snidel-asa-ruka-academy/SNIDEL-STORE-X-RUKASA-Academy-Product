@@ -20,7 +20,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/admin/lookbooks")
-@PreAuthorize("hasRole('ADMIN')")
+@PreAuthorize("hasAnyRole('ADMIN', 'MERCHANDISER')")
 @RequiredArgsConstructor
 public class AdminLookbookController {
 

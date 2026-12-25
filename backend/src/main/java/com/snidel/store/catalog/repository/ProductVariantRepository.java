@@ -23,6 +23,9 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
 
     List<ProductVariant> findByIdIn(Collection<Long> ids);
 
+    @Query(value = "SELECT * FROM product_variants WHERE id IN (:ids) ORDER BY id ASC FOR UPDATE", nativeQuery = true)
+    List<ProductVariant> findAllByIdInOrderByIdAscForUpdate(@Param("ids") Collection<Long> ids);
+
     boolean existsBySku(String sku);
 
     boolean existsBySkuAndIdNot(String sku, Long id);

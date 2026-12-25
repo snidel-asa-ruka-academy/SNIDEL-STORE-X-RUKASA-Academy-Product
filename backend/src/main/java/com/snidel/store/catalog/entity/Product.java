@@ -65,6 +65,15 @@ public class Product {
     @Column(name = "status", nullable = false, length = 20)
     private CatalogStatus status = CatalogStatus.ACTIVE;
 
+    @Column(name = "is_preorder", nullable = false)
+    private boolean isPreorder = false;
+
+    @Column(name = "preorder_release_at")
+    private Instant preorderReleaseAt;
+
+    @Column(name = "preorder_deposit_percent")
+    private Integer preorderDepositPercent;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -86,7 +95,10 @@ public class Product {
             String description,
             String stylingNote,
             BigDecimal basePrice,
-            CatalogStatus status
+            CatalogStatus status,
+            Boolean isPreorder,
+            Instant preorderReleaseAt,
+            Integer preorderDepositPercent
     ) {
         this.categoryId = categoryId;
         this.name = name;
@@ -97,6 +109,9 @@ public class Product {
         this.stylingNote = stylingNote;
         this.basePrice = basePrice;
         this.status = status != null ? status : CatalogStatus.ACTIVE;
+        this.isPreorder = Boolean.TRUE.equals(isPreorder);
+        this.preorderReleaseAt = preorderReleaseAt;
+        this.preorderDepositPercent = preorderDepositPercent;
     }
 
     @Override

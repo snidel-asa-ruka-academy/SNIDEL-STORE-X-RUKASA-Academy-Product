@@ -59,6 +59,9 @@ public class OrderItem {
     @Column(name = "line_total", nullable = false, precision = 12, scale = 0)
     private BigDecimal lineTotal;
 
+    @Column(name = "fulfillment_group", nullable = false, length = 20)
+    private String fulfillmentGroup = "READY";
+
     @Builder
     public OrderItem(
             Long orderId,
@@ -71,7 +74,8 @@ public class OrderItem {
             String imageUrlSnapshot,
             BigDecimal unitPrice,
             int quantity,
-            BigDecimal lineTotal
+            BigDecimal lineTotal,
+            String fulfillmentGroup
     ) {
         this.orderId = orderId;
         this.productId = productId;
@@ -84,6 +88,7 @@ public class OrderItem {
         this.unitPrice = unitPrice;
         this.quantity = quantity;
         this.lineTotal = lineTotal;
+        this.fulfillmentGroup = fulfillmentGroup != null ? fulfillmentGroup : "READY";
     }
 
     @Override

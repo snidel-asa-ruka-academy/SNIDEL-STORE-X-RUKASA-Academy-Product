@@ -13,6 +13,8 @@ public interface PaymentApi {
 
     PaymentSessionResponse retrySePayPayment(Long orderId, String orderCode, BigDecimal amount);
 
+    PaymentSessionResponse initiateBalancePayment(Long orderId, String orderCode, BigDecimal remainingAmount);
+
     PaymentStatusResponse getGuestPaymentStatus(String orderCode);
 
     void markCodPaymentSucceeded(Long orderId, Instant paidAt);

@@ -10,6 +10,7 @@ import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.dto.response.OrderSummaryResponse;
 import com.snidel.store.order.dto.response.RefundResponse;
 import com.snidel.store.order.dto.response.ShipmentResponse;
+import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.payment.api.PaymentStatus;
 import com.snidel.store.shared.dto.PageResponse;
 
@@ -28,4 +29,6 @@ public interface OrderApi {
     RefundResponse refundOrder(String actorFirebaseUid, String orderCode, RefundOrderRequest request);
 
     AdminStatsOverviewResponse getStatsOverview(Instant from, Instant to);
+
+    PaymentSessionResponse requestPreorderBalance(String actorFirebaseUid, String orderCode);
 }

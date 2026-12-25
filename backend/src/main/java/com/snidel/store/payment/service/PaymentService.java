@@ -116,6 +116,14 @@ public class PaymentService implements PaymentApi {
 
     @Override
     @Transactional
+    public PaymentSessionResponse initiateBalancePayment(Long orderId, String orderCode, BigDecimal remainingAmount) {
+        int nextAttempt = (int) paymentTransactionRepository.countByOrderIdAndType(orderId, PaymentTransactionType.PAYMENT) + 1;
+        return strategyFactory.getStrategy(PaymentMethod.SEPAY)
+                .initiateBalance(orderId, orderCode, remainingAmount, nextAttempt);
+    }
+
+    @Override
+    @Transactional
     public void markCodPaymentSucceeded(Long orderId, Instant paidAt) {
         Instant effectivePaidAt = paidAt != null ? paidAt : Instant.now(clock);
         paymentTransactionRepository
@@ -346,6 +354,10 @@ public class PaymentService implements PaymentApi {
             String statusStr,
             BigDecimal webhookAmount
     ) {
+        // Hỗ trợ invoice code phần còn lại pre-order: {orderCode}-BAL
+        String baseOrderCode = orderCode != null && orderCode.endsWith("-BAL")
+                ? orderCode.substring(0, orderCode.length() - 4)
+                : orderCode;
         // Khóa bi quan dòng đơn hàng chống race condition với job hết hạn TTL
         LockedOrderRow orderRow = jdbcClient.sql("""
                 SELECT id, order_code, status, payment_status, total_amount, user_id, guest_email
@@ -353,7 +365,7 @@ public class PaymentService implements PaymentApi {
                 WHERE order_code = :orderCode
                 FOR UPDATE
                 """)
-                .param("orderCode", orderCode)
+                .param("orderCode", baseOrderCode)
                 .query((rs, rowNum) -> new LockedOrderRow(
                         rs.getLong("id"),
                         rs.getString("order_code"),
@@ -372,8 +384,13 @@ public class PaymentService implements PaymentApi {
             return Map.of("success", true);
         }
 
+        PaymentTransaction pendingTx = resolvePendingTransaction(orderRow.id(), merchantRequestId);
+        BigDecimal expectedAmount = (pendingTx != null && pendingTx.getAmount() != null)
+                ? pendingTx.getAmount()
+                : orderRow.totalAmount();
+
         boolean isFailure = statusStr != null && ("FAILED".equalsIgnoreCase(statusStr) || "CANCELLED".equalsIgnoreCase(statusStr));
-        boolean amountMatches = webhookAmount.compareTo(orderRow.totalAmount()) == 0;
+        boolean amountMatches = webhookAmount.compareTo(expectedAmount) == 0;
         boolean lateWebhook = "CANCELLED".equals(orderRow.status()) || "REJECTED".equals(orderRow.status());
 
         PaymentTransactionStatus txStatus;
@@ -387,9 +404,7 @@ public class PaymentService implements PaymentApi {
 
         PaymentTransaction savedTx;
         try {
-            PaymentTransaction tx = (merchantRequestId != null)
-                    ? paymentTransactionRepository.findByMerchantRequestId(merchantRequestId).orElse(null)
-                    : null;
+            PaymentTransaction tx = pendingTx;
 
             if (tx != null && tx.getProviderTransactionId() == null) {
                 tx.setProviderTransactionId(providerTxId);
@@ -422,13 +437,19 @@ public class PaymentService implements PaymentApi {
         }
 
         if (txStatus == PaymentTransactionStatus.SUCCEEDED) {
-            // Đồng bộ trong cùng transaction để order cập nhật payment_status = PAID (giữ DAG không vòng lặp)
+            BigDecimal cumulativePaid = paymentTransactionRepository.sumSucceededPaymentsByOrderId(orderRow.id());
+            if (cumulativePaid == null) {
+                cumulativePaid = BigDecimal.ZERO;
+            }
+            boolean fullyPaid = cumulativePaid.compareTo(orderRow.totalAmount()) >= 0;
+            // Đồng bộ trong cùng transaction để order cập nhật payment_status = PAID/PARTIALLY_PAID
             eventPublisher.publishEvent(new PaymentWebhookVerifiedEvent(
                     orderRow.id(),
                     orderRow.orderCode(),
                     savedTx.getId(),
                     webhookAmount,
-                    lateWebhook
+                    lateWebhook,
+                    fullyPaid
             ));
             eventPublisher.publishEvent(new PaymentOutcomeEvent(
                     orderRow.id(),
@@ -453,10 +474,31 @@ public class PaymentService implements PaymentApi {
             ));
         } else {
             log.warn("SePay webhook AMOUNT_MISMATCH for orderCode={} expected={} actual={}",
-                    orderCode, orderRow.totalAmount(), webhookAmount);
+                    orderCode, expectedAmount, webhookAmount);
         }
 
         return Map.of("success", true);
+    }
+
+    private PaymentTransaction resolvePendingTransaction(Long orderId, String merchantRequestId) {
+        if (merchantRequestId != null) {
+            PaymentTransaction byMerchantReq = paymentTransactionRepository
+                    .findByMerchantRequestId(merchantRequestId)
+                    .orElse(null);
+            if (byMerchantReq != null) {
+                return byMerchantReq;
+            }
+        }
+        PaymentTransaction pending = paymentTransactionRepository
+                .findFirstByOrderIdAndStatusOrderByIdDesc(orderId, PaymentTransactionStatus.PENDING)
+                .orElse(null);
+        if (pending != null) {
+            return pending;
+        }
+        return paymentTransactionRepository
+                .findFirstByOrderIdAndTypeAndStatusOrderByCreatedAtDesc(
+                        orderId, PaymentTransactionType.PAYMENT, PaymentTransactionStatus.INITIATED)
+                .orElse(null);
     }
 
     private String verifyWebhookAuth(String rawBody, String signatureHeader, String timestampHeader, String xSecretKey) {

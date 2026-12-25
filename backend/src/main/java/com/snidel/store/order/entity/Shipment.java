@@ -66,6 +66,21 @@ public class Shipment {
     @Column(name = "delivered_at")
     private Instant deliveredAt;
 
+    @Column(name = "provider_order_code", length = 64)
+    private String providerOrderCode;
+
+    @Column(name = "label_url", length = 500)
+    private String labelUrl;
+
+    @Column(name = "raw_status", length = 40)
+    private String rawStatus;
+
+    @Column(name = "last_webhook_at")
+    private Instant lastWebhookAt;
+
+    @Column(name = "is_sandbox", nullable = false)
+    private boolean sandbox = true;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

@@ -25,7 +25,7 @@ public class PaymentWebhookVerifiedListener {
             log.warn("PaymentWebhookVerifiedEvent received for missing orderId={}", event.orderId());
             return;
         }
-        order.setPaymentStatus(PaymentStatus.PAID);
+        order.setPaymentStatus(event.fullyPaid() ? PaymentStatus.PAID : PaymentStatus.PARTIALLY_PAID);
         orderRepository.save(order);
         if (event.lateWebhook()) {
             log.warn("Late SePay payment marked PAID for cancelled/rejected orderCode={} — queued for manual refund",

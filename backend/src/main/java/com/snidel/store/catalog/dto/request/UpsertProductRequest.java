@@ -35,6 +35,26 @@ public record UpsertProductRequest(
         @DecimalMin(value = "0", message = "Giá cơ sở phải lớn hơn hoặc bằng 0.")
         BigDecimal basePrice,
 
-        CatalogStatus status
+        CatalogStatus status,
+
+        Boolean isPreorder,
+
+        java.time.Instant preorderReleaseAt,
+
+        Integer preorderDepositPercent
 ) {
+    public UpsertProductRequest(
+            Long categoryId,
+            String name,
+            String slug,
+            String editionCode,
+            EditLabel editLabel,
+            String description,
+            String stylingNote,
+            BigDecimal basePrice,
+            CatalogStatus status
+    ) {
+        this(categoryId, name, slug, editionCode, editLabel, description, stylingNote, basePrice,
+                status, null, null, null);
+    }
 }

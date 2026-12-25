@@ -1,5 +1,6 @@
 package com.snidel.store.shared.config;
 
+import com.snidel.store.carrier.config.GhnProperties;
 import com.snidel.store.shared.security.LockedAccountFilter;
 import com.snidel.store.shared.security.UserAuthSnapshot;
 import com.snidel.store.shared.security.UserAuthorityProvider;
@@ -57,7 +58,7 @@ import java.util.Map;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({CorsProperties.class, FirebaseAuthProperties.class, StaffJwtProperties.class})
+@EnableConfigurationProperties({CorsProperties.class, FirebaseAuthProperties.class, StaffJwtProperties.class, GhnProperties.class})
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -128,8 +129,14 @@ public class SecurityConfig {
                                 "/api/v1/products/**",
                                 "/api/v1/orders/shipping-quote",
                                 "/api/v1/orders/*/returns",
+                                "/api/v1/reservations/*",
+                                "/api/v1/realtime/orders/*/stream",
+                                "/api/v1/admin/realtime/stream",
                                 "/api/v1/vouchers/active",
                                 "/api/v1/voice/status"
+                        ).permitAll()
+                        .requestMatchers(HttpMethod.DELETE,
+                                "/api/v1/reservations/*"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/gifts/*/claim",
@@ -140,10 +147,14 @@ public class SecurityConfig {
                                 "/api/v1/orders/guest/payment-status",
                                 "/api/v1/orders/guest/cancel",
                                 "/api/v1/orders/guest/payment/retry",
+                                "/api/v1/orders/guest/realtime-ticket",
+                                "/api/v1/reservations",
                                 "/api/v1/returns",
                                 "/api/v1/restock-subscriptions",
                                 "/api/v1/vouchers/preview",
                                 "/api/v1/payments/sepay/webhook",
+                                "/api/v1/webhooks/carriers/ghn",
+                                "/api/v1/events/batch",
                                 "/api/v1/staff/auth/login",
                                 "/api/v1/voice/stylist",
                                 "/api/v1/voice/chat-stream",
@@ -152,11 +163,13 @@ public class SecurityConfig {
                                 "/api/v1/voice/image-stylist",
                                 "/api/v1/try-on"
                         ).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "CSKH", "MERCHANDISER", "ADMIN")
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/insights/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/lookbooks").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/admin/**").hasAnyRole("STAFF", "ADMIN")
+                        .requestMatchers("/api/v1/admin/audit-logs/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/customers/*/store-credit/adjust").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/admin/insights/**").hasAnyRole("ADMIN", "MERCHANDISER")
+                        .requestMatchers("/api/v1/admin/lookbooks/**").hasAnyRole("ADMIN", "MERCHANDISER")
+                        .requestMatchers("/api/v1/admin/**").hasAnyRole("STAFF", "CSKH", "MERCHANDISER", "ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterAfter(lockedAccountFilter, BearerTokenAuthenticationFilter.class);

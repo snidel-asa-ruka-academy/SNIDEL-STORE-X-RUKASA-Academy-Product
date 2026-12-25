@@ -7,7 +7,10 @@ import com.snidel.store.catalog.api.VariantSnapshot;
 import com.snidel.store.identity.api.AddressSnapshot;
 import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
+import com.snidel.store.loyalty.api.LoyaltyApi;
 import com.snidel.store.catalog.domain.StockMovementReason;
+import com.snidel.store.catalog.entity.ProductVariant;
+import com.snidel.store.inventory.service.InventoryReservationService;
 import com.snidel.store.order.domain.ActorType;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.domain.ShippingMethod;
@@ -38,6 +41,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
@@ -74,6 +78,8 @@ public class OrderPlacementService {
     private final Clock clock;
     private final VoucherApi voucherApi;
     private final ShippingFeeCalculator shippingFeeCalculator;
+    private final InventoryReservationService inventoryReservationService;
+    private final LoyaltyApi loyaltyApi;
 
     @Autowired
     public OrderPlacementService(
@@ -89,7 +95,9 @@ public class OrderPlacementService {
             TransactionTemplate transactionTemplate,
             Clock clock,
             VoucherApi voucherApi,
-            ShippingFeeCalculator shippingFeeCalculator
+            ShippingFeeCalculator shippingFeeCalculator,
+            InventoryReservationService inventoryReservationService,
+            LoyaltyApi loyaltyApi
     ) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
@@ -104,6 +112,49 @@ public class OrderPlacementService {
         this.clock = clock;
         this.voucherApi = voucherApi;
         this.shippingFeeCalculator = shippingFeeCalculator;
+        this.inventoryReservationService = inventoryReservationService;
+        this.loyaltyApi = loyaltyApi;
+    }
+
+    public OrderPlacementService(
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            OrderSupport orderSupport,
+            IdentityApi identityApi,
+            CatalogApi catalogApi,
+            CartApi cartApi,
+            PaymentApi paymentApi,
+            SePayProperties sePayProperties,
+            ApplicationEventPublisher eventPublisher,
+            TransactionTemplate transactionTemplate,
+            Clock clock,
+            VoucherApi voucherApi,
+            ShippingFeeCalculator shippingFeeCalculator,
+            InventoryReservationService inventoryReservationService
+    ) {
+        this(orderRepository, orderItemRepository, orderSupport, identityApi, catalogApi, cartApi,
+                paymentApi, sePayProperties, eventPublisher, transactionTemplate, clock, voucherApi,
+                shippingFeeCalculator, inventoryReservationService, null);
+    }
+
+    public OrderPlacementService(
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            OrderSupport orderSupport,
+            IdentityApi identityApi,
+            CatalogApi catalogApi,
+            CartApi cartApi,
+            PaymentApi paymentApi,
+            SePayProperties sePayProperties,
+            ApplicationEventPublisher eventPublisher,
+            TransactionTemplate transactionTemplate,
+            Clock clock,
+            VoucherApi voucherApi,
+            ShippingFeeCalculator shippingFeeCalculator
+    ) {
+        this(orderRepository, orderItemRepository, orderSupport, identityApi, catalogApi, cartApi,
+                paymentApi, sePayProperties, eventPublisher, transactionTemplate, clock, voucherApi,
+                shippingFeeCalculator, null);
     }
 
     /**
@@ -124,7 +175,7 @@ public class OrderPlacementService {
     ) {
         this(orderRepository, orderItemRepository, orderSupport, identityApi, catalogApi, cartApi,
                 paymentApi, sePayProperties, eventPublisher, transactionTemplate, clock, null,
-                new ShippingFeeCalculator());
+                new ShippingFeeCalculator(), null);
     }
 
     public PlaceOrderResponse placeOrder(String firebaseUid, PlaceOrderRequest request, String idempotencyKey) {
@@ -179,7 +230,9 @@ public class OrderPlacementService {
                 normalizeBlankToNull(request.voucherCode()),
                 normalizedIdem,
                 lines,
-                shippingMethod
+                shippingMethod,
+                normalizeBlankToNull(request.reservationToken()),
+                Boolean.TRUE.equals(request.useStoreCredit())
         );
 
         cartApi.clearCartByUserId(user.id());
@@ -243,7 +296,9 @@ public class OrderPlacementService {
                 normalizeBlankToNull(request.voucherCode()),
                 normalizedIdem,
                 lines,
-                ShippingMethod.fromNullable(request.shippingMethod())
+                ShippingMethod.fromNullable(request.shippingMethod()),
+                normalizeBlankToNull(request.reservationToken()),
+                false
         );
     }
 
@@ -289,7 +344,9 @@ public class OrderPlacementService {
             String voucherCode,
             String idempotencyKey,
             List<LineInput> rawLines,
-            ShippingMethod shippingMethod
+            ShippingMethod shippingMethod,
+            String reservationToken,
+            boolean useStoreCredit
     ) {
         // Sắp xếp theo variantId ASC để tránh deadlock khi trừ kho đồng thời
         List<LineInput> sortedLines = rawLines.stream()
@@ -302,9 +359,8 @@ public class OrderPlacementService {
         List<Long> variantIds = sortedLines.stream().map(LineInput::variantId).toList();
         Map<Long, VariantSnapshot> snapshots = catalogApi.findVariantSnapshots(variantIds);
 
-        BigDecimal subtotal = BigDecimal.ZERO;
-        List<PreparedLine> preparedLines = new ArrayList<>(sortedLines.size());
-
+        boolean hasPreorder = false;
+        Integer preorderDepositPercent = null;
         for (LineInput line : sortedLines) {
             VariantSnapshot snap = snapshots.get(line.variantId());
             if (snap == null) {
@@ -312,6 +368,48 @@ public class OrderPlacementService {
             }
             if (!snap.active()) {
                 throw new ConflictException("VARIANT_UNAVAILABLE", "Sản phẩm " + snap.productName() + " hiện không còn kinh doanh.");
+            }
+            if (snap.isPreorder()) {
+                hasPreorder = true;
+                if (preorderDepositPercent == null && snap.preorderDepositPercent() != null) {
+                    preorderDepositPercent = snap.preorderDepositPercent();
+                }
+            }
+        }
+
+        if (hasPreorder && paymentMethod == PaymentMethod.COD) {
+            throw new BadRequestException(
+                    "PREORDER_REQUIRES_SEPAY",
+                    "Đơn đặt trước yêu cầu thanh toán đặt cọc qua SePay.",
+                    "paymentMethod"
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        Map<Long, ProductVariant> lockedVariants = Map.of();
+        if (inventoryReservationService != null) {
+            // Khóa bi quan toàn bộ variant theo thứ tự id ASC chống deadlock
+            lockedVariants = inventoryReservationService.lockVariantsInOrder(variantIds);
+        }
+
+        BigDecimal subtotal = BigDecimal.ZERO;
+        List<PreparedLine> preparedLines = new ArrayList<>(sortedLines.size());
+
+        for (LineInput line : sortedLines) {
+            VariantSnapshot snap = snapshots.get(line.variantId());
+            if (inventoryReservationService != null) {
+                ProductVariant lockedVariant = lockedVariants.get(line.variantId());
+                if (lockedVariant != null) {
+                    int available = inventoryReservationService.computeAvailableStock(
+                            lockedVariant, reservationToken, now);
+                    if (available < line.quantity()) {
+                        throw new ConflictException(
+                                "INSUFFICIENT_STOCK",
+                                "Số lượng sản phẩm trong kho không đủ.",
+                                "quantity"
+                        );
+                    }
+                }
             }
             // Trừ tồn kho nguyên tử (atomic UPDATE stock = stock - qty WHERE stock >= qty), ghi vào sổ kho
             catalogApi.decreaseStockOrThrow(
@@ -346,10 +444,37 @@ public class OrderPlacementService {
                     : BigDecimal.ZERO;
             effectiveShippingFee = shippingFee.subtract(shippingDiscount).max(BigDecimal.ZERO);
         }
+        BigDecimal storeCreditUsed = BigDecimal.ZERO;
+        BigDecimal payableBeforeCredit = subtotal.add(effectiveShippingFee).subtract(discountAmount).max(BigDecimal.ZERO);
+        if (useStoreCredit && userId != null && loyaltyApi != null && payableBeforeCredit.compareTo(BigDecimal.ZERO) > 0) {
+            storeCreditUsed = loyaltyApi.spendStoreCreditForOrder(userId, payableBeforeCredit, orderCode);
+            discountAmount = discountAmount.add(storeCreditUsed);
+        }
         BigDecimal totalAmount = subtotal.add(effectiveShippingFee).subtract(discountAmount);
+        boolean fullyCoveredByCredit = totalAmount.compareTo(BigDecimal.ZERO) == 0 && storeCreditUsed.compareTo(BigDecimal.ZERO) > 0;
 
-        Instant paymentExpiresAt = paymentMethod == PaymentMethod.SEPAY
-                ? Instant.now(clock).plus(sePayProperties.checkoutTtlMinutes(), ChronoUnit.MINUTES)
+        BigDecimal depositAmount = BigDecimal.ZERO;
+        BigDecimal remainingAmount = BigDecimal.ZERO;
+        if (hasPreorder && !fullyCoveredByCredit) {
+            int percent = resolveDepositPercent(preorderDepositPercent);
+            BigDecimal rounded = subtotal.multiply(BigDecimal.valueOf(percent))
+                    .divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP)
+                    .setScale(-3, RoundingMode.HALF_UP);
+            if (rounded.compareTo(new BigDecimal("1000")) < 0) {
+                rounded = new BigDecimal("1000");
+            }
+            if (rounded.compareTo(totalAmount) > 0) {
+                rounded = totalAmount;
+            }
+            depositAmount = rounded;
+            remainingAmount = totalAmount.subtract(depositAmount);
+        }
+        String orderType = hasPreorder ? "PREORDER" : "STANDARD";
+
+        // CHỐT CHẶN F04: nếu Store Credit phủ 100% đơn (total == 0) thì bỏ qua SePay PG, đánh dấu PAID ngay
+        PaymentStatus initialPaymentStatus = fullyCoveredByCredit ? PaymentStatus.PAID : PaymentStatus.UNPAID;
+        Instant paymentExpiresAt = (!fullyCoveredByCredit && paymentMethod == PaymentMethod.SEPAY)
+                ? now.plus(sePayProperties.checkoutTtlMinutes(), ChronoUnit.MINUTES)
                 : null;
 
         Order order = Order.builder()
@@ -359,12 +484,15 @@ public class OrderPlacementService {
                 .guestPhone(guestPhone)
                 .status(OrderStatus.PENDING)
                 .paymentMethod(paymentMethod)
-                .paymentStatus(PaymentStatus.UNPAID)
+                .paymentStatus(initialPaymentStatus)
                 .paymentExpiresAt(paymentExpiresAt)
                 .subtotal(subtotal)
                 .shippingFee(effectiveShippingFee)
                 .discountAmount(discountAmount)
                 .totalAmount(totalAmount)
+                .depositAmount(depositAmount)
+                .remainingAmount(remainingAmount)
+                .orderType(orderType)
                 .recipientName(shipping.recipientName())
                 .recipientPhone(shipping.recipientPhone())
                 .shippingAddressSnapshot(shipping.shippingAddress())
@@ -372,6 +500,7 @@ public class OrderPlacementService {
                 .idempotencyKey(idempotencyKey)
                 .voucherCode(appliedVoucherCode)
                 .build();
+        order.setStoreCreditUsed(storeCreditUsed);
         Order savedOrder = orderRepository.saveAndFlush(order);
 
         List<OrderItem> entities = new ArrayList<>(preparedLines.size());
@@ -389,6 +518,7 @@ public class OrderPlacementService {
                     .unitPrice(s.unitPrice())
                     .quantity(pl.quantity())
                     .lineTotal(pl.lineTotal())
+                    .fulfillmentGroup(s.isPreorder() ? "PREORDER" : "READY")
                     .build());
         }
         orderItemRepository.saveAll(entities);
@@ -397,12 +527,23 @@ public class OrderPlacementService {
             voucherApi.recordVoucherUsage(appliedVoucherCode, savedOrder.getId(), userId, guestEmail);
         }
 
-        PaymentSessionResponse paymentSession = paymentApi.initiatePayment(
-                savedOrder.getId(),
-                savedOrder.getOrderCode(),
-                paymentMethod,
-                totalAmount
-        );
+        // Chống trừ kho 2 lần: tiêu thụ phiếu giữ chỗ ngay trong cùng transaction cho cả COD lẫn SePay
+        if (inventoryReservationService != null) {
+            inventoryReservationService.consumeReservations(reservationToken, savedOrder.getId());
+        }
+
+        PaymentSessionResponse paymentSession;
+        if (fullyCoveredByCredit) {
+            paymentSession = new PaymentSessionResponse(paymentMethod, false, null, null);
+        } else {
+            BigDecimal paymentAmount = hasPreorder ? depositAmount : totalAmount;
+            paymentSession = paymentApi.initiatePayment(
+                    savedOrder.getId(),
+                    savedOrder.getOrderCode(),
+                    paymentMethod,
+                    paymentAmount
+            );
+        }
 
         eventPublisher.publishEvent(new OrderPlacedEvent(
                 savedOrder.getId(),
@@ -455,6 +596,17 @@ public class OrderPlacementService {
             suffix.append(ORDER_CODE_ALPHABET[RANDOM.nextInt(ORDER_CODE_ALPHABET.length)]);
         }
         return suffix.toString();
+    }
+
+    private static int resolveDepositPercent(Integer configuredPercent) {
+        int percent = configuredPercent != null ? configuredPercent : 30;
+        if (percent < 10) {
+            percent = 10;
+        }
+        if (percent > 100) {
+            percent = 100;
+        }
+        return percent;
     }
 
     private record LineInput(Long variantId, int quantity) {

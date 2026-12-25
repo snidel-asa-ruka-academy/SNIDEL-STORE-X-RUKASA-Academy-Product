@@ -8,29 +8,57 @@ import com.snidel.store.lookbook.entity.LookbookReferral;
 import com.snidel.store.lookbook.entity.UserLookbook;
 import com.snidel.store.lookbook.repository.LookbookReferralRepository;
 import com.snidel.store.lookbook.repository.UserLookbookRepository;
+import com.snidel.store.loyalty.api.LoyaltyApi;
+import com.snidel.store.loyalty.entity.StoreCreditTransaction;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.entity.Order;
 import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.ForbiddenException;
 import com.snidel.store.shared.exception.NotFoundException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
 @Service
-@RequiredArgsConstructor
 public class LookbookReferralService {
 
-    private static final String REWARD_VOUCHER_CODE = "WELCOME10";
+    public static final BigDecimal REFERRAL_REWARD_CREDIT_VND = new BigDecimal("100000");
+    public static final BigDecimal MIN_ORDER_SUBTOTAL_VND = new BigDecimal("1000000");
 
     private final LookbookReferralRepository referralRepository;
     private final UserLookbookRepository lookbookRepository;
     private final OrderRepository orderRepository;
     private final IdentityApi identityApi;
+    private final LoyaltyApi loyaltyApi;
+
+    @Autowired
+    public LookbookReferralService(
+            LookbookReferralRepository referralRepository,
+            UserLookbookRepository lookbookRepository,
+            OrderRepository orderRepository,
+            IdentityApi identityApi,
+            LoyaltyApi loyaltyApi
+    ) {
+        this.referralRepository = referralRepository;
+        this.lookbookRepository = lookbookRepository;
+        this.orderRepository = orderRepository;
+        this.identityApi = identityApi;
+        this.loyaltyApi = loyaltyApi;
+    }
+
+    public LookbookReferralService(
+            LookbookReferralRepository referralRepository,
+            UserLookbookRepository lookbookRepository,
+            OrderRepository orderRepository,
+            IdentityApi identityApi
+    ) {
+        this(referralRepository, lookbookRepository, orderRepository, identityApi, null);
+    }
 
     @Transactional
     public LookbookReferralResponse record(String firebaseUid, RecordLookbookReferralRequest request) {
@@ -80,6 +108,31 @@ public class LookbookReferralService {
                 .toList();
     }
 
+    @Transactional
+    public void settleForCompletedOrder(Order order) {
+        if (order == null || order.getOrderCode() == null) {
+            return;
+        }
+        List<LookbookReferral> pending = referralRepository.findByOrderCodeAndStatus(
+                order.getOrderCode(), LookbookReferral.STATUS_PENDING_COMPLETION);
+        for (LookbookReferral referral : pending) {
+            applyCompletionSettlement(referral, order);
+        }
+    }
+
+    @Transactional
+    public void voidForFailedOrder(String orderCode) {
+        if (orderCode == null) {
+            return;
+        }
+        List<LookbookReferral> pending = referralRepository.findByOrderCodeAndStatus(
+                orderCode, LookbookReferral.STATUS_PENDING_COMPLETION);
+        for (LookbookReferral referral : pending) {
+            referral.setStatus(LookbookReferral.STATUS_VOIDED);
+            referralRepository.save(referral);
+        }
+    }
+
     private LookbookReferralResponse createReferral(
             UserLookbook lookbook,
             Order order,
@@ -91,10 +144,44 @@ public class LookbookReferralService {
                 .shareSlug(shareSlug)
                 .orderCode(orderCode)
                 .buyerUserId(order.getUserId())
-                .rewardVoucherCode(REWARD_VOUCHER_CODE)
-                .status(LookbookReferral.STATUS_REWARDED)
+                .rewardVoucherCode(null)
+                .rewardCreditAmount(BigDecimal.ZERO)
+                .status(LookbookReferral.STATUS_PENDING_COMPLETION)
                 .build();
-        return toResponse(referralRepository.saveAndFlush(referral));
+        LookbookReferral saved = referralRepository.saveAndFlush(referral);
+        if (order.getStatus() == OrderStatus.COMPLETED) {
+            applyCompletionSettlement(saved, order);
+        }
+        return toResponse(saved);
+    }
+
+    private void applyCompletionSettlement(LookbookReferral referral, Order order) {
+        BigDecimal subtotal = order.getSubtotal() != null ? order.getSubtotal() : BigDecimal.ZERO;
+        if (subtotal.compareTo(MIN_ORDER_SUBTOTAL_VND) < 0) {
+            referral.setStatus(LookbookReferral.STATUS_INELIGIBLE_SUBTOTAL);
+            referral.setRewardCreditAmount(BigDecimal.ZERO);
+            referralRepository.save(referral);
+            return;
+        }
+        UserLookbook lookbook = lookbookRepository.findById(referral.getLookbookId()).orElse(null);
+        if (lookbook == null || Objects.equals(order.getUserId(), lookbook.getUserId())) {
+            referral.setStatus(LookbookReferral.STATUS_VOIDED);
+            referralRepository.save(referral);
+            return;
+        }
+        referral.setStatus(LookbookReferral.STATUS_REWARDED);
+        referral.setRewardCreditAmount(REFERRAL_REWARD_CREDIT_VND);
+        referralRepository.save(referral);
+        if (loyaltyApi != null) {
+            loyaltyApi.creditStoreCredit(
+                    lookbook.getUserId(),
+                    REFERRAL_REWARD_CREDIT_VND,
+                    StoreCreditTransaction.TYPE_REFERRAL_REWARD,
+                    referral.getShareSlug() + ":" + referral.getOrderCode(),
+                    null,
+                    "Thưởng giới thiệu lookbook " + referral.getShareSlug() + " từ đơn " + referral.getOrderCode() + "."
+            );
+        }
     }
 
     private static LookbookReferralResponse toResponse(LookbookReferral referral) {
@@ -104,6 +191,7 @@ public class LookbookReferralService {
                 referral.getOrderCode(),
                 referral.getStatus(),
                 referral.getRewardVoucherCode(),
+                referral.getRewardCreditAmount(),
                 referral.getCreatedAt()
         );
     }

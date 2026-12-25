@@ -66,6 +66,27 @@ public class GiftOrder {
     @Column(name = "claimed_at")
     private Instant claimedAt;
 
+    @Column(name = "order_id")
+    private Long orderId;
+
+    @Column(name = "payment_status", nullable = false, length = 24)
+    private String paymentStatus = "UNPAID";
+
+    @Column(name = "card_theme", nullable = false, length = 16)
+    private String cardTheme = "1023";
+
+    @Column(name = "amount_snapshot", nullable = false, precision = 12, scale = 0)
+    private java.math.BigDecimal amountSnapshot = java.math.BigDecimal.ZERO;
+
+    @Column(name = "scheduled_send_at")
+    private Instant scheduledSendAt;
+
+    @Column(name = "sent_at")
+    private Instant sentAt;
+
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -83,7 +104,14 @@ public class GiftOrder {
             String shippingAddress,
             String editionCode,
             String status,
-            Instant claimedAt
+            Instant claimedAt,
+            Long orderId,
+            String paymentStatus,
+            String cardTheme,
+            java.math.BigDecimal amountSnapshot,
+            Instant scheduledSendAt,
+            Instant sentAt,
+            Instant expiresAt
     ) {
         this.giftToken = giftToken;
         this.senderUserId = senderUserId;
@@ -97,6 +125,13 @@ public class GiftOrder {
         this.editionCode = editionCode;
         this.status = status != null ? status : "PENDING_CLAIM";
         this.claimedAt = claimedAt;
+        this.orderId = orderId;
+        this.paymentStatus = paymentStatus != null ? paymentStatus : "UNPAID";
+        this.cardTheme = cardTheme != null ? cardTheme : "1023";
+        this.amountSnapshot = amountSnapshot != null ? amountSnapshot : java.math.BigDecimal.ZERO;
+        this.scheduledSendAt = scheduledSendAt;
+        this.sentAt = sentAt;
+        this.expiresAt = expiresAt;
     }
 
     @Override

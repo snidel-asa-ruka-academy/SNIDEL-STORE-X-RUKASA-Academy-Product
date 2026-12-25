@@ -43,6 +43,14 @@ public class OrderFulfillmentService {
         Order order = orderRepository.findByOrderCodeForUpdate(orderCode)
                 .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
 
+        if ("GIFT".equals(order.getOrderType())
+                && order.getStatus() == com.snidel.store.order.domain.OrderStatus.PENDING) {
+            throw new ConflictException(
+                    "GIFT_PENDING_CLAIM",
+                    "Người nhận chưa chọn size và địa chỉ giao hàng."
+            );
+        }
+
         if (order.getStatus() != com.snidel.store.order.domain.OrderStatus.CONFIRMED
                 && order.getStatus() != com.snidel.store.order.domain.OrderStatus.SHIPPING) {
             throw new ConflictException(

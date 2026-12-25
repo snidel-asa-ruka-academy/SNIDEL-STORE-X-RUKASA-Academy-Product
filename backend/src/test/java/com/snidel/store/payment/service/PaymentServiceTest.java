@@ -439,4 +439,102 @@ class PaymentServiceTest {
         assertThat(result.orderPaymentStatus()).isEqualTo(PaymentStatus.REFUNDED);
         assertThat(result.transactionId()).isEqualTo(11L);
     }
+
+    @Test
+    void initiateBalancePayment_createsInitiatedTxWithBalInvoiceCode() {
+        when(paymentTransactionRepository.countByOrderIdAndType(42L, PaymentTransactionType.PAYMENT))
+                .thenReturn(1L);
+
+        PaymentSessionResponse session = paymentService.initiateBalancePayment(
+                42L, "SO-2026-ABCDEFGH", new BigDecimal("1500000"));
+
+        assertThat(session.provider()).isEqualTo(PaymentMethod.SEPAY);
+        assertThat(session.requiresRedirect()).isTrue();
+        assertThat(session.formFields().get("order_invoice_number")).isEqualTo("SO-2026-ABCDEFGH-BAL");
+        assertThat(session.formFields().get("order_amount")).isEqualTo("1500000");
+        assertThat(session.formFields().get("order_description")).isEqualTo("Thanh toan phan con lai don hang SO-2026-ABCDEFGH");
+
+        ArgumentCaptor<PaymentTransaction> txCaptor = ArgumentCaptor.forClass(PaymentTransaction.class);
+        verify(paymentTransactionRepository).save(txCaptor.capture());
+        PaymentTransaction tx = txCaptor.getValue();
+        assertThat(tx.getOrderId()).isEqualTo(42L);
+        assertThat(tx.getOrderCode()).isEqualTo("SO-2026-ABCDEFGH");
+        assertThat(tx.getMerchantRequestId()).isEqualTo("SO-2026-ABCDEFGH-BAL-2");
+        assertThat(tx.getAmount()).isEqualByComparingTo("1500000");
+        assertThat(tx.getStatus()).isEqualTo(PaymentTransactionStatus.INITIATED);
+    }
+
+    @Test
+    void webhook_preorderDeposit_usesPendingTxAmountAndPublishesPartiallyPaid() throws SQLException {
+        String body = """
+                {"id":"tx-dep-1","order_invoice_number":"SO-2026-ABCDEFGH","amount":450000,"status":"PAID"}
+                """;
+        stubLockedOrderLookup("SO-2026-ABCDEFGH");
+        when(paymentTransactionRepository.existsByProviderAndProviderTransactionId(PaymentMethod.SEPAY, "tx-dep-1"))
+                .thenReturn(false);
+        PaymentTransaction pendingTx = PaymentTransaction.builder()
+                .orderId(42L)
+                .orderCode("SO-2026-ABCDEFGH")
+                .provider(PaymentMethod.SEPAY)
+                .type(PaymentTransactionType.PAYMENT)
+                .amount(new BigDecimal("450000"))
+                .currency("VND")
+                .status(PaymentTransactionStatus.PENDING)
+                .build();
+        pendingTx.setId(77L);
+        when(paymentTransactionRepository.findFirstByOrderIdAndStatusOrderByIdDesc(42L, PaymentTransactionStatus.PENDING))
+                .thenReturn(Optional.of(pendingTx));
+        when(paymentTransactionRepository.saveAndFlush(any(PaymentTransaction.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(paymentTransactionRepository.sumSucceededPaymentsByOrderId(42L)).thenReturn(new BigDecimal("450000"));
+
+        var result = paymentService.handleSePayWebhook(body, null, null, "top_secret_key");
+
+        assertThat(result).containsEntry("success", true);
+        ArgumentCaptor<PaymentWebhookVerifiedEvent> eventCaptor =
+                ArgumentCaptor.forClass(PaymentWebhookVerifiedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        PaymentWebhookVerifiedEvent event = eventCaptor.getValue();
+        assertThat(event.orderId()).isEqualTo(42L);
+        assertThat(event.orderCode()).isEqualTo("SO-2026-ABCDEFGH");
+        assertThat(event.amount()).isEqualByComparingTo("450000");
+        assertThat(event.fullyPaid()).isFalse();
+        assertThat(event.lateWebhook()).isFalse();
+    }
+
+    @Test
+    void webhook_balancePayment_stripsBalSuffixAndPublishesFullyPaid() throws SQLException {
+        String body = """
+                {"id":"tx-bal-1","order_invoice_number":"SO-2026-ABCDEFGH-BAL","amount":1700000,"status":"PAID"}
+                """;
+        stubLockedOrderLookup("SO-2026-ABCDEFGH");
+        when(paymentTransactionRepository.existsByProviderAndProviderTransactionId(PaymentMethod.SEPAY, "tx-bal-1"))
+                .thenReturn(false);
+        PaymentTransaction pendingTx = PaymentTransaction.builder()
+                .orderId(42L)
+                .orderCode("SO-2026-ABCDEFGH")
+                .provider(PaymentMethod.SEPAY)
+                .type(PaymentTransactionType.PAYMENT)
+                .amount(new BigDecimal("1700000"))
+                .currency("VND")
+                .status(PaymentTransactionStatus.PENDING)
+                .build();
+        pendingTx.setId(78L);
+        when(paymentTransactionRepository.findFirstByOrderIdAndStatusOrderByIdDesc(42L, PaymentTransactionStatus.PENDING))
+                .thenReturn(Optional.of(pendingTx));
+        when(paymentTransactionRepository.saveAndFlush(any(PaymentTransaction.class)))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(paymentTransactionRepository.sumSucceededPaymentsByOrderId(42L)).thenReturn(new BigDecimal("2150000"));
+
+        var result = paymentService.handleSePayWebhook(body, null, null, "top_secret_key");
+
+        assertThat(result).containsEntry("success", true);
+        ArgumentCaptor<PaymentWebhookVerifiedEvent> eventCaptor =
+                ArgumentCaptor.forClass(PaymentWebhookVerifiedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        PaymentWebhookVerifiedEvent event = eventCaptor.getValue();
+        assertThat(event.orderCode()).isEqualTo("SO-2026-ABCDEFGH");
+        assertThat(event.amount()).isEqualByComparingTo("1700000");
+        assertThat(event.fullyPaid()).isTrue();
+    }
 }

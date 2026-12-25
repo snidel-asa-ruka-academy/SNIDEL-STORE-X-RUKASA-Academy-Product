@@ -1409,6 +1409,914 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/admin/analytics/funnel:
+    get:
+      tags: [analytics]
+      operationId: get_api_v1_admin_analytics_funnel
+      summary: Auto-synced from AdminAnalyticsController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/audit-logs:
+    get:
+      tags: [audit]
+      operationId: get_api_v1_admin_audit_logs
+      summary: Auto-synced from AdminAuditLogController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/catalog/ai-copy:
+    post:
+      tags: [admin]
+      operationId: post_api_v1_admin_catalog_ai_copy
+      summary: Auto-synced from AdminAiCopyController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/customers:
+    get:
+      tags: [admin]
+      operationId: get_api_v1_admin_customers
+      summary: Auto-synced from AdminCustomerController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/customers/{userId}/loyalty:
+    get:
+      tags: [loyalty]
+      operationId: get_api_v1_admin_customers_userId_loyalty
+      summary: Auto-synced from AdminLoyaltyController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/customers/{userId}/store-credit/adjust:
+    post:
+      tags: [loyalty]
+      operationId: post_api_v1_admin_customers_userId_store_credit_adjust
+      summary: Auto-synced from AdminLoyaltyController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/fit-check:
+    get:
+      tags: [fitcheck]
+      operationId: get_api_v1_admin_fit_check
+      summary: Auto-synced from AdminFitCheckController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/gifts:
+    get:
+      tags: [gift]
+      operationId: get_api_v1_admin_gifts
+      summary: Auto-synced from AdminGiftController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/insights/merchandising:
+    get:
+      tags: [admin]
+      operationId: get_api_v1_admin_insights_merchandising
+      summary: Auto-synced from AdminInsightsController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/lookbooks:
+    get:
+      tags: [lookbook]
+      operationId: get_api_v1_admin_lookbooks
+      summary: Auto-synced from AdminLookbookController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/lookbooks/{id}:
+    delete:
+      tags: [lookbook]
+      operationId: delete_api_v1_admin_lookbooks_id
+      summary: Auto-synced from AdminLookbookController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/lookbooks/{id}/visibility:
+    patch:
+      tags: [lookbook]
+      operationId: patch_api_v1_admin_lookbooks_id_visibility
+      summary: Auto-synced from AdminLookbookController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/media/upload:
+    post:
+      tags: [media]
+      operationId: post_api_v1_admin_media_upload
+      summary: Auto-synced from AdminMediaController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/orders/export:
+    get:
+      tags: [admin]
+      operationId: get_api_v1_admin_orders_export
+      summary: Auto-synced from AdminOrderExportController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/orders/{code}/shipments/dispatch:
+    post:
+      tags: [carrier]
+      operationId: post_api_v1_admin_orders_code_shipments_dispatch
+      summary: Auto-synced from AdminShipmentDispatchController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/orders/{orderCode}/preorder/request-balance:
+    post:
+      tags: [admin]
+      operationId: post_api_v1_admin_orders_orderCode_preorder_request_balance
+      summary: Auto-synced from AdminOrderController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/products/{productId}/images/{imageId}:
+    delete:
+      tags: [admin]
+      operationId: delete_api_v1_admin_products_productId_images_imageId
+      summary: Auto-synced from AdminCatalogController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    patch:
+      tags: [admin]
+      operationId: patch_api_v1_admin_products_productId_images_imageId
+      summary: Auto-synced from AdminCatalogController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/realtime/stream:
+    get:
+      tags: [realtime]
+      operationId: get_api_v1_admin_realtime_stream
+      summary: Auto-synced from RealtimeController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/realtime/ticket:
+    post:
+      tags: [realtime]
+      operationId: post_api_v1_admin_realtime_ticket
+      summary: Auto-synced from RealtimeController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/restock-subscriptions:
+    get:
+      tags: [restock]
+      operationId: get_api_v1_admin_restock_subscriptions
+      summary: Auto-synced from AdminRestockController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/restock-subscriptions/notify-variant/{variantId}:
+    post:
+      tags: [restock]
+      operationId: post_api_v1_admin_restock_subscriptions_notify_variant_variantId
+      summary: Auto-synced from AdminRestockController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/restock-subscriptions/summary:
+    get:
+      tags: [restock]
+      operationId: get_api_v1_admin_restock_subscriptions_summary
+      summary: Auto-synced from AdminRestockController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/restock-subscriptions/{id}/notify:
+    patch:
+      tags: [restock]
+      operationId: patch_api_v1_admin_restock_subscriptions_id_notify
+      summary: Auto-synced from AdminRestockController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/returns:
+    get:
+      tags: [aftersales]
+      operationId: get_api_v1_admin_returns
+      summary: Auto-synced from AdminReturnController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/returns/{id}/status:
+    patch:
+      tags: [aftersales]
+      operationId: patch_api_v1_admin_returns_id_status
+      summary: Auto-synced from AdminReturnController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/reviews:
+    get:
+      tags: [review]
+      operationId: get_api_v1_admin_reviews
+      summary: Auto-synced from AdminReviewController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/reviews/{id}/status:
+    patch:
+      tags: [review]
+      operationId: patch_api_v1_admin_reviews_id_status
+      summary: Auto-synced from AdminReviewController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/variants/{variantId}/stock-movements:
+    get:
+      tags: [admin]
+      operationId: get_api_v1_admin_variants_variantId_stock_movements
+      summary: Auto-synced from AdminCatalogController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/vouchers:
+    get:
+      tags: [voucher]
+      operationId: get_api_v1_admin_vouchers
+      summary: Auto-synced from AdminVoucherController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    post:
+      tags: [voucher]
+      operationId: post_api_v1_admin_vouchers
+      summary: Auto-synced from AdminVoucherController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/vouchers/{id}:
+    put:
+      tags: [voucher]
+      operationId: put_api_v1_admin_vouchers_id
+      summary: Auto-synced from AdminVoucherController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/admin/vouchers/{id}/status:
+    patch:
+      tags: [voucher]
+      operationId: patch_api_v1_admin_vouchers_id_status
+      summary: Auto-synced from AdminVoucherController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet:
+    get:
+      tags: [closet]
+      operationId: get_api_v1_closet
+      summary: Auto-synced from ClosetController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    post:
+      tags: [closet]
+      operationId: post_api_v1_closet
+      summary: Auto-synced from ClosetController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet/matches/{productSlug}:
+    get:
+      tags: [closet]
+      operationId: get_api_v1_closet_matches_productSlug
+      summary: Auto-synced from ClosetController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/closet/{id}:
+    delete:
+      tags: [closet]
+      operationId: delete_api_v1_closet_id
+      summary: Auto-synced from ClosetController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/events/batch:
+    post:
+      tags: [analytics]
+      operationId: post_api_v1_events_batch
+      summary: Auto-synced from AnalyticsController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/fit-check:
+    post:
+      tags: [fitcheck]
+      operationId: post_api_v1_fit_check
+      summary: Auto-synced from FitCheckController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/fit-check/{roomCode}:
+    get:
+      tags: [fitcheck]
+      operationId: get_api_v1_fit_check_roomCode
+      summary: Auto-synced from FitCheckController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/fit-check/{roomCode}/votes:
+    post:
+      tags: [fitcheck]
+      operationId: post_api_v1_fit_check_roomCode_votes
+      summary: Auto-synced from FitCheckController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/gifts:
+    post:
+      tags: [gift]
+      operationId: post_api_v1_gifts
+      summary: Auto-synced from GiftController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/gifts/me:
+    get:
+      tags: [gift]
+      operationId: get_api_v1_gifts_me
+      summary: Auto-synced from GiftController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/gifts/{token}:
+    get:
+      tags: [gift]
+      operationId: get_api_v1_gifts_token
+      summary: Auto-synced from GiftController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/gifts/{token}/claim:
+    post:
+      tags: [gift]
+      operationId: post_api_v1_gifts_token_claim
+      summary: Auto-synced from GiftController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks:
+    post:
+      tags: [lookbook]
+      operationId: post_api_v1_lookbooks
+      summary: Auto-synced from LookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/me:
+    get:
+      tags: [lookbook]
+      operationId: get_api_v1_lookbooks_me
+      summary: Auto-synced from LookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/referrals:
+    post:
+      tags: [lookbook]
+      operationId: post_api_v1_lookbooks_referrals
+      summary: Auto-synced from LookbookReferralController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/referrals/me:
+    get:
+      tags: [lookbook]
+      operationId: get_api_v1_lookbooks_referrals_me
+      summary: Auto-synced from LookbookReferralController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/{id}:
+    delete:
+      tags: [lookbook]
+      operationId: delete_api_v1_lookbooks_id
+      summary: Auto-synced from LookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/lookbooks/{shareSlug}:
+    get:
+      tags: [lookbook]
+      operationId: get_api_v1_lookbooks_shareSlug
+      summary: Auto-synced from LookbookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/loyalty/me:
+    get:
+      tags: [loyalty]
+      operationId: get_api_v1_loyalty_me
+      summary: Auto-synced from LoyaltyController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/loyalty/redeem-points:
+    post:
+      tags: [loyalty]
+      operationId: post_api_v1_loyalty_redeem_points
+      summary: Auto-synced from LoyaltyController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/loyalty/transactions:
+    get:
+      tags: [loyalty]
+      operationId: get_api_v1_loyalty_transactions
+      summary: Auto-synced from LoyaltyController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/orders/guest/cancel:
+    post:
+      tags: [order]
+      operationId: post_api_v1_orders_guest_cancel
+      summary: Auto-synced from OrderController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/orders/guest/payment-status:
+    post:
+      tags: [order]
+      operationId: post_api_v1_orders_guest_payment_status
+      summary: Auto-synced from OrderController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/orders/guest/payment/retry:
+    post:
+      tags: [order]
+      operationId: post_api_v1_orders_guest_payment_retry
+      summary: Auto-synced from OrderController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/orders/guest/realtime-ticket:
+    post:
+      tags: [realtime]
+      operationId: post_api_v1_orders_guest_realtime_ticket
+      summary: Auto-synced from RealtimeController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/orders/shipping-quote:
+    get:
+      tags: [order]
+      operationId: get_api_v1_orders_shipping_quote
+      summary: Auto-synced from OrderController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/orders/{orderCode}/returns:
+    get:
+      tags: [aftersales]
+      operationId: get_api_v1_orders_orderCode_returns
+      summary: Auto-synced from ReturnRequestController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/orders/{orderCode}/shipping-address:
+    patch:
+      tags: [order]
+      operationId: patch_api_v1_orders_orderCode_shipping_address
+      summary: Auto-synced from OrderController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/products/vibe-search:
+    get:
+      tags: [catalog]
+      operationId: get_api_v1_products_vibe_search
+      summary: Auto-synced from VibeSearchController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/products/{slug}/demand-signals:
+    get:
+      tags: [catalog]
+      operationId: get_api_v1_products_slug_demand_signals
+      summary: Auto-synced from DemandSignalsController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/products/{slug}/reviews:
+    get:
+      tags: [review]
+      operationId: get_api_v1_products_slug_reviews
+      summary: Auto-synced from ReviewController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    post:
+      tags: [review]
+      operationId: post_api_v1_products_slug_reviews
+      summary: Auto-synced from ReviewController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/products/{slug}/reviews/eligibility:
+    get:
+      tags: [review]
+      operationId: get_api_v1_products_slug_reviews_eligibility
+      summary: Auto-synced from ReviewController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/products/{slug}/size-twin:
+    get:
+      tags: [review]
+      operationId: get_api_v1_products_slug_size_twin
+      summary: Auto-synced from SizeTwinController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/realtime/orders/{code}/stream:
+    get:
+      tags: [realtime]
+      operationId: get_api_v1_realtime_orders_code_stream
+      summary: Auto-synced from RealtimeController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/realtime/orders/{code}/ticket:
+    post:
+      tags: [realtime]
+      operationId: post_api_v1_realtime_orders_code_ticket
+      summary: Auto-synced from RealtimeController
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/reservations:
+    post:
+      tags: [inventory]
+      operationId: post_api_v1_reservations
+      summary: Auto-synced from ReservationController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/reservations/{token}:
+    delete:
+      tags: [inventory]
+      operationId: delete_api_v1_reservations_token
+      summary: Auto-synced from ReservationController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    get:
+      tags: [inventory]
+      operationId: get_api_v1_reservations_token
+      summary: Auto-synced from ReservationController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/restock-subscriptions:
+    post:
+      tags: [restock]
+      operationId: post_api_v1_restock_subscriptions
+      summary: Auto-synced from RestockSubscriptionController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/returns:
+    post:
+      tags: [aftersales]
+      operationId: post_api_v1_returns
+      summary: Auto-synced from ReturnRequestController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/returns/evidence/upload:
+    post:
+      tags: [aftersales]
+      operationId: post_api_v1_returns_evidence_upload
+      summary: Auto-synced from ReturnRequestController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/try-on:
+    post:
+      tags: [tryon]
+      operationId: post_api_v1_try_on
+      summary: Auto-synced from TryOnController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/voice/chat-stream:
+    post:
+      tags: [voice]
+      operationId: post_api_v1_voice_chat_stream
+      summary: Auto-synced from VoiceController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/voice/image-stylist:
+    post:
+      tags: [voice]
+      operationId: post_api_v1_voice_image_stylist
+      summary: Auto-synced from VoiceController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/vouchers/active:
+    get:
+      tags: [voucher]
+      operationId: get_api_v1_vouchers_active
+      summary: Auto-synced from VoucherController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/vouchers/preview:
+    post:
+      tags: [voucher]
+      operationId: post_api_v1_vouchers_preview
+      summary: Auto-synced from VoucherController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/webhooks/carriers/ghn:
+    post:
+      tags: [carrier]
+      operationId: post_api_v1_webhooks_carriers_ghn
+      summary: Auto-synced from GhnCarrierWebhookController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/wishlist:
+    get:
+      tags: [wishlist]
+      operationId: get_api_v1_wishlist
+      summary: Auto-synced from WishlistController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+  /api/v1/wishlist/{productId}:
+    delete:
+      tags: [wishlist]
+      operationId: delete_api_v1_wishlist_productId
+      summary: Auto-synced from WishlistController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
+    post:
+      tags: [wishlist]
+      operationId: post_api_v1_wishlist_productId
+      summary: Auto-synced from WishlistController
+      responses:
+        '200':
+          description: OK
+        '401':
+          description: Unauthorized
 components:
   securitySchemes:
     firebaseBearer:

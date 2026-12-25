@@ -14,9 +14,28 @@ public record ProductVariantResponse(
         BigDecimal price,
         BigDecimal compareAtPrice,
         int stock,
-        CatalogStatus status
+        CatalogStatus status,
+        int reservedStock
 ) {
+    public ProductVariantResponse(
+            Long id,
+            String sku,
+            String colorName,
+            String colorHex,
+            String size,
+            BigDecimal price,
+            BigDecimal compareAtPrice,
+            int stock,
+            CatalogStatus status
+    ) {
+        this(id, sku, colorName, colorHex, size, price, compareAtPrice, stock, status, 0);
+    }
+
     public static ProductVariantResponse from(ProductVariant variant) {
+        return from(variant, 0);
+    }
+
+    public static ProductVariantResponse from(ProductVariant variant, int reservedStock) {
         return new ProductVariantResponse(
                 variant.getId(),
                 variant.getSku(),
@@ -26,7 +45,8 @@ public record ProductVariantResponse(
                 variant.getPrice(),
                 variant.getCompareAtPrice(),
                 variant.getStock(),
-                variant.getStatus()
+                variant.getStatus(),
+                reservedStock
         );
     }
 }

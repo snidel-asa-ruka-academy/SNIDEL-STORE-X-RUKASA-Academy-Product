@@ -3,6 +3,8 @@ package com.snidel.store.gift.controller;
 import com.snidel.store.gift.dto.response.GiftCardResponse;
 import com.snidel.store.gift.dto.response.GiftCreatedResponse;
 import com.snidel.store.gift.dto.response.GiftVariantResponse;
+import com.snidel.store.payment.api.PaymentMethod;
+import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.gift.service.GiftService;
 import com.snidel.store.shared.config.SecurityConfig;
 import com.snidel.store.shared.exception.ConflictException;
@@ -70,7 +72,11 @@ class GiftControllerTest {
                 GiftService.STATUS_PENDING_CLAIM,
                 List.of(new GiftVariantResponse(11L, "Kem", "#F5F0E6", "M", 5)),
                 null,
-                CREATED_AT
+                CREATED_AT,
+                "1023",
+                true,
+                false,
+                null
         );
     }
 
@@ -106,6 +112,42 @@ class GiftControllerTest {
                 .andExpect(jsonPath("$.status").value(GiftService.STATUS_PENDING_CLAIM))
                 .andExpect(jsonPath("$.productName").value("Áo tweed"))
                 .andExpect(jsonPath("$.recipientName").value("Tran Binh"));
+    }
+
+    @Test
+    void createGift_prepaid_returns201WithPaymentSessionAndOrderCode() throws Exception {
+        PaymentSessionResponse session = new PaymentSessionResponse(
+                PaymentMethod.SEPAY, true, "https://checkout", java.util.Map.of());
+        GiftCreatedResponse prepaid = new GiftCreatedResponse(
+                TOKEN,
+                GiftService.STATUS_PENDING_PAYMENT,
+                "Áo tweed",
+                "Tran Binh",
+                CREATED_AT,
+                "1201",
+                GiftService.PAYMENT_UNPAID,
+                "SO-2026-ABCDEFGH",
+                new java.math.BigDecimal("1500000"),
+                CREATED_AT.plusSeconds(86400),
+                null,
+                session);
+        when(giftService.createGift(eq("fire-uid-1"), any())).thenReturn(prepaid);
+
+        mockMvc.perform(post("/api/v1/gifts")
+                        .with(jwt().jwt(j -> j.subject("fire-uid-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"senderName":"Nguyen An","recipientName":"Tran Binh","productSlug":"ao-tweed","cardTheme":"1201","prepaid":true,"scheduledSendAt":"2026-12-02T10:00:00Z"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value(GiftService.STATUS_PENDING_PAYMENT))
+                .andExpect(jsonPath("$.paymentStatus").value(GiftService.PAYMENT_UNPAID))
+                .andExpect(jsonPath("$.cardTheme").value("1201"))
+                .andExpect(jsonPath("$.orderCode").value("SO-2026-ABCDEFGH"))
+                .andExpect(jsonPath("$.amountSnapshot").value(1500000))
+                .andExpect(jsonPath("$.paymentSession.checkoutUrl").value("https://checkout"))
+                .andExpect(jsonPath("$.paymentSession.provider").value("SEPAY"));
     }
 
     @Test
@@ -156,6 +198,11 @@ class GiftControllerTest {
                 .andExpect(jsonPath("$.availableVariants[0].price").doesNotExist())
                 .andExpect(jsonPath("$.price").doesNotExist())
                 .andExpect(jsonPath("$.basePrice").doesNotExist())
+                .andExpect(jsonPath("$.amountSnapshot").doesNotExist())
+                .andExpect(jsonPath("$.paymentStatus").doesNotExist())
+                .andExpect(jsonPath("$.orderCode").doesNotExist())
+                .andExpect(jsonPath("$.claimable").value(true))
+                .andExpect(jsonPath("$.notReadyYet").value(false))
                 .andReturn();
 
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);

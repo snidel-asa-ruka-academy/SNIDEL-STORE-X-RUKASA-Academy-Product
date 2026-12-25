@@ -27,7 +27,21 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     Optional<PaymentTransaction> findByMerchantRequestId(String merchantRequestId);
 
+    Optional<PaymentTransaction> findFirstByOrderIdAndStatusOrderByIdDesc(
+            Long orderId,
+            PaymentTransactionStatus status
+    );
+
     boolean existsByProviderAndProviderTransactionId(PaymentMethod provider, String providerTransactionId);
+
+    @Query("""
+            SELECT COALESCE(SUM(pt.amount), 0)
+            FROM PaymentTransaction pt
+            WHERE pt.orderId = :orderId
+              AND pt.type = com.snidel.store.payment.domain.PaymentTransactionType.PAYMENT
+              AND pt.status = com.snidel.store.payment.domain.PaymentTransactionStatus.SUCCEEDED
+            """)
+    BigDecimal sumSucceededPaymentsByOrderId(@Param("orderId") Long orderId);
 
     @Query("""
             SELECT COALESCE(SUM(pt.amount), 0)

@@ -15,6 +15,7 @@ import lombok.Setter;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -27,7 +28,10 @@ import java.util.Objects;
 public class LookbookReferral {
 
     public static final String STATUS_RECORDED = "RECORDED";
+    public static final String STATUS_PENDING_COMPLETION = "PENDING_COMPLETION";
     public static final String STATUS_REWARDED = "REWARDED";
+    public static final String STATUS_VOIDED = "VOIDED";
+    public static final String STATUS_INELIGIBLE_SUBTOTAL = "INELIGIBLE_SUBTOTAL";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -48,6 +52,9 @@ public class LookbookReferral {
     @Column(name = "reward_voucher_code", length = 50)
     private String rewardVoucherCode;
 
+    @Column(name = "reward_credit_amount", nullable = false, precision = 12, scale = 0)
+    private BigDecimal rewardCreditAmount = BigDecimal.ZERO;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status = STATUS_RECORDED;
 
@@ -62,6 +69,7 @@ public class LookbookReferral {
             String orderCode,
             Long buyerUserId,
             String rewardVoucherCode,
+            BigDecimal rewardCreditAmount,
             String status
     ) {
         this.lookbookId = lookbookId;
@@ -69,6 +77,7 @@ public class LookbookReferral {
         this.orderCode = orderCode;
         this.buyerUserId = buyerUserId;
         this.rewardVoucherCode = rewardVoucherCode;
+        this.rewardCreditAmount = rewardCreditAmount != null ? rewardCreditAmount : BigDecimal.ZERO;
         this.status = status != null ? status : STATUS_RECORDED;
     }
 

@@ -216,7 +216,10 @@ public class CatalogService implements CatalogApi {
                     imageUrl,
                     variant.getPrice(),
                     variant.getStock(),
-                    active
+                    active,
+                    product.isPreorder(),
+                    product.getPreorderReleaseAt(),
+                    product.getPreorderDepositPercent()
             ));
         }
         return result;
@@ -352,6 +355,9 @@ public class CatalogService implements CatalogApi {
                 .stylingNote(normalizeBlank(request.stylingNote()))
                 .basePrice(request.basePrice())
                 .status(request.status() != null ? request.status() : CatalogStatus.ACTIVE)
+                .isPreorder(Boolean.TRUE.equals(request.isPreorder()))
+                .preorderReleaseAt(request.preorderReleaseAt())
+                .preorderDepositPercent(request.preorderDepositPercent())
                 .build();
 
         Product saved = productRepository.save(product);
@@ -381,6 +387,11 @@ public class CatalogService implements CatalogApi {
         if (request.status() != null) {
             product.setStatus(request.status());
         }
+        if (request.isPreorder() != null) {
+            product.setPreorder(Boolean.TRUE.equals(request.isPreorder()));
+        }
+        product.setPreorderReleaseAt(request.preorderReleaseAt());
+        product.setPreorderDepositPercent(request.preorderDepositPercent());
 
         Product saved = productRepository.save(product);
         List<ProductVariantResponse> variants = variantRepository.findByProductIdOrderByIdAsc(productId)
@@ -585,7 +596,10 @@ public class CatalogService implements CatalogApi {
                             totalStock > 0,
                             totalStock,
                             row.status(),
-                            secondaryImageByProductId.get(row.id())
+                            secondaryImageByProductId.get(row.id()),
+                            row.isPreorder(),
+                            row.preorderReleaseAt(),
+                            row.preorderDepositPercent()
                     );
                 })
                 .toList();

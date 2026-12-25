@@ -29,7 +29,12 @@ public record PlaceOrderRequest(
         String shippingMethod,
 
         @Size(max = 100, message = "Tỉnh/thành giao hàng tối đa 100 ký tự.")
-        String shippingProvince
+        String shippingProvince,
+
+        @Size(max = 64, message = "Mã giữ chỗ tồn kho tối đa 64 ký tự.")
+        String reservationToken,
+
+        Boolean useStoreCredit
 ) {
     public PlaceOrderRequest(
             Long addressId,
@@ -39,7 +44,7 @@ public record PlaceOrderRequest(
             PaymentMethod paymentMethod,
             String note
     ) {
-        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, null, null, null);
+        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, null, null, null, null, null);
     }
 
     public PlaceOrderRequest(
@@ -51,6 +56,37 @@ public record PlaceOrderRequest(
             String note,
             String voucherCode
     ) {
-        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, voucherCode, null, null);
+        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, voucherCode, null, null, null, null);
+    }
+
+    public PlaceOrderRequest(
+            Long addressId,
+            String recipientName,
+            String recipientPhone,
+            String shippingAddress,
+            PaymentMethod paymentMethod,
+            String note,
+            String voucherCode,
+            String shippingMethod,
+            String shippingProvince
+    ) {
+        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note,
+                voucherCode, shippingMethod, shippingProvince, null, null);
+    }
+
+    public PlaceOrderRequest(
+            Long addressId,
+            String recipientName,
+            String recipientPhone,
+            String shippingAddress,
+            PaymentMethod paymentMethod,
+            String note,
+            String voucherCode,
+            String shippingMethod,
+            String shippingProvince,
+            String reservationToken
+    ) {
+        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note,
+                voucherCode, shippingMethod, shippingProvince, reservationToken, null);
     }
 }

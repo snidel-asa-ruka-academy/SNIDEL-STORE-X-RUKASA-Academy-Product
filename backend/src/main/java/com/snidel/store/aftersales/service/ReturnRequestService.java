@@ -13,6 +13,8 @@ import com.snidel.store.catalog.entity.ProductVariant;
 import com.snidel.store.catalog.repository.ProductVariantRepository;
 import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
+import com.snidel.store.loyalty.api.LoyaltyApi;
+import com.snidel.store.loyalty.entity.StoreCreditTransaction;
 import com.snidel.store.order.entity.Order;
 import com.snidel.store.order.entity.OrderItem;
 import com.snidel.store.order.repository.OrderItemRepository;
@@ -22,9 +24,11 @@ import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
@@ -33,7 +37,6 @@ import java.util.Map;
 import java.util.Set;
 
 @Service
-@RequiredArgsConstructor
 public class ReturnRequestService {
 
     private static final Map<ReturnRequestStatus, Set<ReturnRequestStatus>> ALLOWED_TRANSITIONS =
@@ -56,6 +59,38 @@ public class ReturnRequestService {
     private final ProductVariantRepository productVariantRepository;
     private final IdentityApi identityApi;
     private final CatalogApi catalogApi;
+    private final LoyaltyApi loyaltyApi;
+
+    @Autowired
+    public ReturnRequestService(
+            ReturnRequestRepository returnRequestRepository,
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            ProductVariantRepository productVariantRepository,
+            IdentityApi identityApi,
+            CatalogApi catalogApi,
+            LoyaltyApi loyaltyApi
+    ) {
+        this.returnRequestRepository = returnRequestRepository;
+        this.orderRepository = orderRepository;
+        this.orderItemRepository = orderItemRepository;
+        this.productVariantRepository = productVariantRepository;
+        this.identityApi = identityApi;
+        this.catalogApi = catalogApi;
+        this.loyaltyApi = loyaltyApi;
+    }
+
+    public ReturnRequestService(
+            ReturnRequestRepository returnRequestRepository,
+            OrderRepository orderRepository,
+            OrderItemRepository orderItemRepository,
+            ProductVariantRepository productVariantRepository,
+            IdentityApi identityApi,
+            CatalogApi catalogApi
+    ) {
+        this(returnRequestRepository, orderRepository, orderItemRepository,
+                productVariantRepository, identityApi, catalogApi, null);
+    }
 
     // ---------------------------------------------------------------------
     // Customer / guest operations
@@ -194,7 +229,40 @@ public class ReturnRequestService {
         } else if (returnRequest.getRequestedType() == ReturnRequestType.RETURN_REFUND
                 || returnRequest.getRequestedType() == ReturnRequestType.DEFECT_REPORT) {
             completeRestock(returnRequest, request);
+            completeStoreCreditRefund(returnRequest, request);
         }
+    }
+
+    private void completeStoreCreditRefund(ReturnRequest returnRequest, UpdateReturnStatusRequest request) {
+        if (!"STORE_CREDIT".equalsIgnoreCase(trimToNull(request.refundMode())) || loyaltyApi == null) {
+            return;
+        }
+        Order order = orderRepository.findById(returnRequest.getOrderId()).orElse(null);
+        if (order == null || order.getUserId() == null) {
+            throw new BadRequestException(
+                    "STORE_CREDIT_REQUIRES_MEMBER",
+                    "Chỉ hỗ trợ hoàn tiền vào ví Store Credit cho đơn hàng của thành viên đã đăng nhập.",
+                    "refundMode"
+            );
+        }
+        BigDecimal refundAmount = request.refundAmount();
+        if (refundAmount == null || refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            OrderItem item = resolveOrderItem(returnRequest);
+            refundAmount = item != null ? item.getLineTotal() : order.getTotalAmount();
+        }
+        if (refundAmount == null || refundAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        String refCode = "RET-" + returnRequest.getId();
+        loyaltyApi.creditStoreCredit(
+                order.getUserId(),
+                refundAmount,
+                StoreCreditTransaction.TYPE_RETURN_REFUND,
+                refCode,
+                null,
+                "Hoàn tiền đổi/trả đơn " + order.getOrderCode() + " vào ví Store Credit."
+        );
+        returnRequest.setAdminNote(appendRefundReference(returnRequest.getAdminNote(), "STORE_CREDIT " + refCode));
     }
 
     private void completeRestock(ReturnRequest returnRequest, UpdateReturnStatusRequest request) {

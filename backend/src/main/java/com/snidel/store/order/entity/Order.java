@@ -42,6 +42,9 @@ public class Order {
     @Column(name = "order_code", nullable = false, unique = true, length = 32)
     private String orderCode;
 
+    @Column(name = "order_type", nullable = false, length = 20)
+    private String orderType = "STANDARD";
+
     @Column(name = "user_id")
     private Long userId;
 
@@ -78,6 +81,15 @@ public class Order {
     @Column(name = "total_amount", nullable = false, precision = 12, scale = 0)
     private BigDecimal totalAmount;
 
+    @Column(name = "deposit_amount", nullable = false, precision = 12, scale = 0)
+    private BigDecimal depositAmount = BigDecimal.ZERO;
+
+    @Column(name = "remaining_amount", nullable = false, precision = 12, scale = 0)
+    private BigDecimal remainingAmount = BigDecimal.ZERO;
+
+    @Column(name = "balance_due_at")
+    private Instant balanceDueAt;
+
     @Column(name = "recipient_name", nullable = false, length = 150)
     private String recipientName;
 
@@ -102,6 +114,12 @@ public class Order {
 
     @Column(name = "voucher_code", length = 50)
     private String voucherCode;
+
+    @Column(name = "store_credit_used", nullable = false, precision = 12, scale = 0)
+    private BigDecimal storeCreditUsed = BigDecimal.ZERO;
+
+    @Column(name = "points_earned", nullable = false)
+    private int pointsEarned = 0;
 
     @Version
     @Column(name = "version", nullable = false)
@@ -134,7 +152,11 @@ public class Order {
             String shippingAddressSnapshot,
             String note,
             String idempotencyKey,
-            String voucherCode
+            String voucherCode,
+            String orderType,
+            BigDecimal depositAmount,
+            BigDecimal remainingAmount,
+            Instant balanceDueAt
     ) {
         this.orderCode = orderCode;
         this.userId = userId;
@@ -154,6 +176,36 @@ public class Order {
         this.note = note;
         this.idempotencyKey = idempotencyKey;
         this.voucherCode = voucherCode;
+        this.orderType = orderType != null ? orderType : "STANDARD";
+        this.depositAmount = depositAmount != null ? depositAmount : BigDecimal.ZERO;
+        this.remainingAmount = remainingAmount != null ? remainingAmount : BigDecimal.ZERO;
+        this.balanceDueAt = balanceDueAt;
+    }
+
+    public Order(
+            String orderCode,
+            Long userId,
+            String guestEmail,
+            String guestPhone,
+            OrderStatus status,
+            PaymentMethod paymentMethod,
+            PaymentStatus paymentStatus,
+            Instant paymentExpiresAt,
+            BigDecimal subtotal,
+            BigDecimal shippingFee,
+            BigDecimal discountAmount,
+            BigDecimal totalAmount,
+            String recipientName,
+            String recipientPhone,
+            String shippingAddressSnapshot,
+            String note,
+            String idempotencyKey,
+            String voucherCode
+    ) {
+        this(orderCode, userId, guestEmail, guestPhone, status, paymentMethod, paymentStatus,
+                paymentExpiresAt, subtotal, shippingFee, discountAmount, totalAmount, recipientName,
+                recipientPhone, shippingAddressSnapshot, note, idempotencyKey, voucherCode,
+                null, null, null, null);
     }
 
     @Override

@@ -51,7 +51,13 @@ class OrderSupport {
                 o.getPaymentStatus(),
                 o.getTotalAmount(),
                 itemCounts.getOrDefault(o.getId(), 0),
-                o.getCreatedAt()
+                o.getCreatedAt(),
+                o.getOrderType(),
+                o.getDepositAmount(),
+                o.getRemainingAmount(),
+                o.getBalanceDueAt(),
+                o.getStoreCreditUsed(),
+                o.getPointsEarned()
         ));
         return PageResponse.from(mapped);
     }
@@ -69,7 +75,8 @@ class OrderSupport {
                         i.getImageUrlSnapshot(),
                         i.getUnitPrice(),
                         i.getQuantity(),
-                        i.getLineTotal()
+                        i.getLineTotal(),
+                        i.getFulfillmentGroup()
                 ))
                 .toList();
 
@@ -106,7 +113,13 @@ class OrderSupport {
                 items,
                 shipments,
                 history,
-                order.getCreatedAt()
+                order.getCreatedAt(),
+                order.getOrderType(),
+                order.getDepositAmount(),
+                order.getRemainingAmount(),
+                order.getBalanceDueAt(),
+                order.getStoreCreditUsed(),
+                order.getPointsEarned()
         );
     }
 

@@ -14,6 +14,8 @@ import com.snidel.store.order.dto.request.TransitionOrderStatusRequest;
 import com.snidel.store.order.dto.request.UpdateShippingAddressRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.entity.Order;
+import com.snidel.store.notification.channel.NotificationChannelFactory;
+import com.snidel.store.notification.domain.NotificationType;
 import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.order.repository.ShipmentRepository;
 import com.snidel.store.payment.api.PaymentApi;
@@ -24,18 +26,19 @@ import com.snidel.store.payment.domain.PaymentTransactionStatus;
 import com.snidel.store.shared.event.OrderStatusChangedEvent;
 import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import static com.snidel.store.shared.util.Texts.normalizeBlankToNull;
 
 @Service
-@RequiredArgsConstructor
 public class OrderLifecycleService {
 
     private final OrderRepository orderRepository;
@@ -46,6 +49,44 @@ public class OrderLifecycleService {
     private final PaymentApi paymentApi;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final NotificationChannelFactory notificationChannelFactory;
+
+    @Autowired
+    public OrderLifecycleService(
+            OrderRepository orderRepository,
+            ShipmentRepository shipmentRepository,
+            OrderSupport orderSupport,
+            OrderStateMachine stateMachine,
+            IdentityApi identityApi,
+            PaymentApi paymentApi,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock,
+            NotificationChannelFactory notificationChannelFactory
+    ) {
+        this.orderRepository = orderRepository;
+        this.shipmentRepository = shipmentRepository;
+        this.orderSupport = orderSupport;
+        this.stateMachine = stateMachine;
+        this.identityApi = identityApi;
+        this.paymentApi = paymentApi;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
+        this.notificationChannelFactory = notificationChannelFactory;
+    }
+
+    public OrderLifecycleService(
+            OrderRepository orderRepository,
+            ShipmentRepository shipmentRepository,
+            OrderSupport orderSupport,
+            OrderStateMachine stateMachine,
+            IdentityApi identityApi,
+            PaymentApi paymentApi,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock
+    ) {
+        this(orderRepository, shipmentRepository, orderSupport, stateMachine, identityApi,
+                paymentApi, eventPublisher, clock, null);
+    }
 
     @Transactional
     public OrderDetailResponse cancelMyOrder(String firebaseUid, String orderCode, CancelOrderRequest request) {
@@ -56,6 +97,8 @@ public class OrderLifecycleService {
         if (order.getUserId() == null || !order.getUserId().equals(user.id())) {
             throw new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.");
         }
+
+        assertGiftShadowOrderMutable(order);
 
         OrderStatus previous = order.getStatus();
         stateMachine.validateTransition(previous, OrderStatus.CANCELLED, false);
@@ -129,7 +172,7 @@ public class OrderLifecycleService {
             throw new ConflictException("PAYMENT_SESSION_EXPIRED", "Phiên thanh toán của đơn hàng đã hết hạn.");
         }
 
-        return paymentApi.retrySePayPayment(order.getId(), order.getOrderCode(), order.getTotalAmount());
+        return paymentApi.retrySePayPayment(order.getId(), order.getOrderCode(), resolvePayableAmount(order));
     }
 
     private Order requireGuestOrderForUpdate(String orderCode, String rawContact) {
@@ -163,6 +206,8 @@ public class OrderLifecycleService {
         if (order.getUserId() == null || !order.getUserId().equals(user.id())) {
             throw new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng.");
         }
+
+        assertGiftShadowOrderMutable(order);
 
         OrderStatus current = order.getStatus();
         if (current != OrderStatus.PENDING && current != OrderStatus.CONFIRMED) {
@@ -212,7 +257,73 @@ public class OrderLifecycleService {
             throw new ConflictException("PAYMENT_SESSION_EXPIRED", "Phiên thanh toán của đơn hàng đã hết hạn.");
         }
 
-        return paymentApi.retrySePayPayment(order.getId(), order.getOrderCode(), order.getTotalAmount());
+        return paymentApi.retrySePayPayment(order.getId(), order.getOrderCode(), resolvePayableAmount(order));
+    }
+
+    @Transactional
+    public PaymentSessionResponse requestPreorderBalance(String actorFirebaseUid, String orderCode) {
+        if (actorFirebaseUid != null && !actorFirebaseUid.isBlank()) {
+            identityApi.requireActiveUser(actorFirebaseUid);
+        }
+        Order order = orderRepository.findByOrderCodeForUpdate(orderCode)
+                .orElseThrow(() -> new NotFoundException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng."));
+        if (!"PREORDER".equals(order.getOrderType())) {
+            throw new ConflictException(
+                    "NOT_PREORDER_ORDER",
+                    "Đơn hàng không phải là đơn đặt trước."
+            );
+        }
+        if (order.getPaymentStatus() != PaymentStatus.PARTIALLY_PAID) {
+            throw new ConflictException(
+                    "PREORDER_BALANCE_NOT_DUE",
+                    "Đơn đặt trước chưa thanh toán tiền cọc hoặc đã thanh toán đủ."
+            );
+        }
+        if (order.getRemainingAmount() == null || order.getRemainingAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ConflictException(
+                    "PREORDER_BALANCE_NOT_DUE",
+                    "Đơn đặt trước không còn số tiền cần thanh toán."
+            );
+        }
+
+        PaymentSessionResponse session = paymentApi.initiateBalancePayment(
+                order.getId(), order.getOrderCode(), order.getRemainingAmount());
+        Instant dueAt = Instant.now(clock).plus(48, ChronoUnit.HOURS);
+        order.setBalanceDueAt(dueAt);
+        orderRepository.save(order);
+
+        if (notificationChannelFactory != null) {
+            notificationChannelFactory.dispatchAll(
+                    order.getUserId(),
+                    order.getGuestEmail(),
+                    NotificationType.PREORDER_BALANCE_DUE,
+                    "Thanh toán phần còn lại đơn hàng " + order.getOrderCode(),
+                    "Vui lòng thanh toán " + order.getRemainingAmount().toPlainString()
+                            + " VND tiền còn lại của đơn đặt trước trước hạn thanh toán.",
+                    order.getOrderCode()
+            );
+        }
+        return session;
+    }
+
+    private static BigDecimal resolvePayableAmount(Order order) {
+        if ("PREORDER".equals(order.getOrderType())
+                && order.getDepositAmount() != null
+                && order.getDepositAmount().compareTo(BigDecimal.ZERO) > 0) {
+            return order.getDepositAmount();
+        }
+        return order.getTotalAmount();
+    }
+
+    private static void assertGiftShadowOrderMutable(Order order) {
+        if ("GIFT".equals(order.getOrderType())
+                && order.getStatus() == OrderStatus.PENDING
+                && order.getPaymentStatus() == PaymentStatus.PAID) {
+            throw new ConflictException(
+                    "GIFT_ORDER_LOCKED",
+                    "Đơn quà tặng đã thanh toán không thể hủy hoặc sửa địa chỉ trực tiếp."
+            );
+        }
     }
 
     @Transactional

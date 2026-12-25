@@ -73,6 +73,12 @@ app:
     api-key: ${CLOUDINARY_API_KEY:}
     api-secret: ${CLOUDINARY_API_SECRET:}
     folder: ${CLOUDINARY_FOLDER:snidel-store}
+  carrier:
+    ghn:
+      token: ${GHN_TOKEN:}
+      shop-id: ${GHN_SHOP_ID:}
+      api-url: ${GHN_API_URL:https://dev-online-gateway.ghn.vn/shiip/public-api}
+      webhook-secret: ${GHN_WEBHOOK_SECRET:}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:8081,http://localhost:3001}
   firebase:
@@ -89,7 +95,9 @@ app:
     checkout-url: ${SEPAY_CHECKOUT_URL:https://pay-sandbox.sepay.vn/v1/checkout/init}
     api-base-url: ${SEPAY_API_BASE_URL:}
     webhook-tolerance-seconds: ${SEPAY_WEBHOOK_TOLERANCE_SECONDS:300}
-    checkout-ttl-minutes: ${SEPAY_CHECKOUT_TTL_MINUTES:30}
+    checkout-ttl-minutes: ${SEPAY_CHECKOUT_TTL_MINUTES:15}
+  inventory:
+    reservation-ttl-minutes: ${INVENTORY_RESERVATION_TTL_MINUTES:15}
   voice:
     enabled: ${VOICE_ENABLED:true}
     stt:
