@@ -48,6 +48,11 @@ server:
   shutdown: graceful
 
 management:
+  health:
+    mail:
+      # Disabled by default when MAIL_HOST is blank (otherwise Spring Boot probes localhost:587
+      # and marks /actuator/health DOWN, causing Render to reject new deploys).
+      enabled: ${MAIL_HEALTH_ENABLED:false}
   endpoints:
     web:
       exposure:
