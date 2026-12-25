@@ -68,7 +68,7 @@ public class FitCheckService {
                 .build();
         FitCheckRoom saved = roomRepository.save(room);
 
-        return toResponse(saved, productsBySlug, List.of());
+        return toResponse(saved, productsBySlug, loadPrimaryImages(productsBySlug), new HashMap<>(), List.of());
     }
 
     @Transactional(readOnly = true)
@@ -170,7 +170,7 @@ public class FitCheckService {
                             product.getSlug(),
                             product.getName(),
                             product.getBasePrice(),
-                            primaryImages.get(product.getId()),
+                            primaryImages.get(slug),
                             product.getEditionCode(),
                             voteCounts.getOrDefault(slug, 0L)
                     );

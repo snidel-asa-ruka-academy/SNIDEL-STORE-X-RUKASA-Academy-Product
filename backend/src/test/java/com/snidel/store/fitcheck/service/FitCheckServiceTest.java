@@ -3,6 +3,7 @@ package com.snidel.store.fitcheck.service;
 import tools.jackson.databind.json.JsonMapper;
 import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.entity.Product;
+import com.snidel.store.catalog.entity.ProductImage;
 import com.snidel.store.catalog.repository.ProductImageRepository;
 import com.snidel.store.catalog.repository.ProductRepository;
 import com.snidel.store.fitcheck.dto.request.CastFitCheckVoteRequest;
@@ -93,6 +94,15 @@ class FitCheckServiceTest {
         when(productRepository.findBySlugInAndStatusAndDeletedAtIsNull(
                 List.of("ao-tweed", "quan-jean"), CatalogStatus.ACTIVE))
                 .thenReturn(List.of(product(1L, "ao-tweed"), product(2L, "quan-jean")));
+        when(productImageRepository.findByProductIdInOrderByIsPrimaryDescDisplayOrderAscIdAsc(any()))
+                .thenReturn(List.of(
+                        ProductImage.builder()
+                                .productId(1L)
+                                .imageUrl("/images/scraped/ao-tweed-01.jpg")
+                                .isPrimary(true)
+                                .displayOrder(1)
+                                .build()
+                ));
         when(roomRepository.existsByRoomCode(any())).thenReturn(false);
         when(roomRepository.save(any(FitCheckRoom.class))).thenAnswer(invocation -> {
             FitCheckRoom room = invocation.getArgument(0);
@@ -111,6 +121,8 @@ class FitCheckServiceTest {
         assertThat(response.createdAt()).isEqualTo(CREATED_AT);
         assertThat(response.products()).hasSize(2);
         assertThat(response.products().get(0).slug()).isEqualTo("ao-tweed");
+        assertThat(response.products().get(0).primaryImageUrl()).isEqualTo("/images/scraped/ao-tweed-01.jpg");
+        assertThat(response.products().get(1).primaryImageUrl()).isNull();
         assertThat(response.products().get(0).voteCount()).isZero();
 
         ArgumentCaptor<FitCheckRoom> captor = ArgumentCaptor.forClass(FitCheckRoom.class);
