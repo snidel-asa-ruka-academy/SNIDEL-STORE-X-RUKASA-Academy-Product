@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Image } from "expo-image";
-import { ArrowLeft, Check, Heart, ShoppingBag, Sparkles } from "lucide-react-native";
+import { ArrowLeft, BellRing, Check, Heart, ShoppingBag, Sparkles } from "lucide-react-native";
 import {
   Badge,
   BottomScrim,
@@ -12,6 +12,7 @@ import {
   StateView,
   TopBar,
 } from "@/components/ui";
+import { SizeTwinCard } from "@/components/product/SizeTwinCard";
 import { useAuthStore } from "@/features/auth";
 import {
   useAddCartItemMutation,
@@ -21,11 +22,127 @@ import {
 import {
   formatEditDisplay,
   resolveProductGallery,
+  subscribeRestockAlert,
   useProductDetailQuery,
 } from "@/features/catalog";
 import { formatVnd } from "@/lib/format";
 import { isApiError } from "@/types/problemDetail";
-import { colors, fontFamilies } from "@/theme";
+import type { ProductVariant } from "@/types/api";
+import { colors, fontFamilies, radii, spacing } from "@/theme";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function RestockAlertCard({ variant }: { variant: ProductVariant }) {
+  const [email, setEmail] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [subscribedEmail, setSubscribedEmail] = useState<string | null>(null);
+
+  // Variant change resets the form so success copy never refers to another size.
+  useEffect(() => {
+    setEmail("");
+    setError(null);
+    setSubscribedEmail(null);
+  }, [variant.id]);
+
+  const handleSubmit = async () => {
+    if (submitting) return;
+    const trimmed = email.trim();
+    if (!EMAIL_PATTERN.test(trimmed)) {
+      setError("Vui lòng nhập địa chỉ email hợp lệ để nhận thông báo.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      const subscription = await subscribeRestockAlert({ variantId: variant.id, email: trimmed });
+      // Backend returns the existing row for duplicates, so this also covers re-subscribing.
+      setSubscribedEmail(subscription.email || trimmed);
+    } catch (caught) {
+      if (isApiError(caught)) {
+        if (caught.status === 429) {
+          setError(
+            caught.retryAfterSeconds
+              ? `Bạn đã đăng ký quá nhiều lần. Vui lòng thử lại sau ${caught.retryAfterSeconds} giây.`
+              : "Bạn đã đăng ký quá nhiều lần. Vui lòng thử lại sau ít phút.",
+          );
+          return;
+        }
+        if (caught.status === 404) {
+          setError("Không tìm thấy biến thể này. Vui lòng tải lại trang và thử lại.");
+          return;
+        }
+        if (caught.status === 400) {
+          const fieldError = caught.errors?.email ?? caught.errors?.variantId;
+          setError(fieldError ?? caught.detail);
+          return;
+        }
+        setError(caught.detail || "Không thể đăng ký nhận thông báo. Vui lòng thử lại.");
+        return;
+      }
+      setError("Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <View accessibilityLabel="Nhận thông báo khi có hàng lại" style={styles.restockCard}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <BellRing size={14} color={colors.mocha} strokeWidth={1.8} />
+        <Text style={styles.restockLabel}>Có hàng trở lại</Text>
+      </View>
+      <Text style={styles.restockTitle}>Nhận thông báo khi có hàng lại</Text>
+      <Text style={styles.restockBody}>
+        Size <Text style={{ color: colors.charcoal, fontFamily: fontFamilies.sansMedium }}>{variant.size}</Text>
+        {variant.colorName ? ` · ${variant.colorName}` : ""} hiện đã hết hàng. Để lại email, chúng tôi sẽ báo ngay khi sản phẩm về kho.
+      </Text>
+
+      {subscribedEmail ? (
+        <View accessibilityRole="alert" style={styles.restockSuccess}>
+          <Check size={16} color={colors.success} strokeWidth={2} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.restockSuccessTitle}>Đã đăng ký nhận thông báo khi size {variant.size} có hàng lại.</Text>
+            <Text style={styles.restockBody}>
+              Chúng tôi sẽ gửi email tới <Text style={{ color: colors.charcoal, fontFamily: fontFamilies.sansMedium }}>{subscribedEmail}</Text>.
+            </Text>
+          </View>
+        </View>
+      ) : (
+        <View style={{ marginTop: spacing.sm, gap: spacing.xs }}>
+          <Text style={styles.restockInputLabel}>Email của bạn</Text>
+          <TextInput
+            accessibilityLabel="Email của bạn"
+            value={email}
+            onChangeText={(value) => {
+              setEmail(value);
+              if (error) setError(null);
+            }}
+            onSubmitEditing={() => void handleSubmit()}
+            placeholder="ban@email.com"
+            placeholderTextColor={colors.mocha}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={255}
+            editable={!submitting}
+            style={[styles.restockInput, error ? { borderColor: colors.error } : null]}
+          />
+          <Button
+            label={submitting ? "Đang đăng ký…" : "Đăng ký nhận tin"}
+            fullWidth
+            loading={submitting}
+            disabled={!email.trim()}
+            onPress={() => void handleSubmit()}
+            style={{ marginTop: spacing.xs }}
+          />
+          {error ? <Text accessibilityRole="alert" style={styles.restockError}>{error}</Text> : null}
+          <Text style={styles.restockHint}>Mỗi email chỉ đăng ký một lần cho size này — đăng ký lại sẽ không bị trùng.</Text>
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function ProductDetailScreen() {
   const router = useRouter();
@@ -424,13 +541,13 @@ export default function ProductDetailScreen() {
           <View className="flex-row flex-wrap gap-3">
             {variantsForColor.map((variant) => {
               const variantOut = variant.stock <= 0;
-              const active = variant.id === activeVariant?.id && !variantOut;
+              const active = variant.id === activeVariant?.id;
               return (
                 <Pressable
                   key={variant.id}
                   accessibilityRole="button"
                   accessibilityLabel={`Kích cỡ ${variant.size}${variantOut ? ", hết hàng" : ""}`}
-                  disabled={variantOut}
+                  accessibilityState={{ selected: active }}
                   onPress={() => {
                     setSelectedVariantId(variant.id);
                     setQuantity(1);
@@ -449,7 +566,7 @@ export default function ProductDetailScreen() {
                         : colors.ivory,
                     alignItems: "center",
                     justifyContent: "center",
-                    opacity: variantOut ? 0.65 : 1,
+                    opacity: variantOut ? 0.75 : 1,
                     paddingHorizontal: 12,
                   }}
                 >
@@ -463,6 +580,10 @@ export default function ProductDetailScreen() {
               );
             })}
           </View>
+
+          {activeVariant && activeVariant.stock <= 0 ? <RestockAlertCard variant={activeVariant} /> : null}
+
+          <SizeTwinCard slug={product.slug} />
 
           <View
             style={{
@@ -608,5 +729,78 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(250, 247, 242, 0.9)",
     alignItems: "center",
     justifyContent: "center",
+  },
+  restockCard: {
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.ivory,
+    padding: spacing.lg,
+    gap: 4,
+  },
+  restockLabel: {
+    color: colors.mocha,
+    fontFamily: fontFamilies.sansSemiBold,
+    fontSize: 10,
+    letterSpacing: 1.8,
+    textTransform: "uppercase",
+  },
+  restockTitle: {
+    color: colors.charcoal,
+    fontFamily: fontFamilies.displayBold,
+    fontSize: 22,
+    lineHeight: 29,
+    fontStyle: "italic",
+    marginTop: 2,
+  },
+  restockBody: {
+    color: colors.mocha,
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  restockSuccess: {
+    marginTop: spacing.md,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.success,
+    backgroundColor: colors.mint,
+    padding: spacing.md,
+  },
+  restockSuccessTitle: {
+    color: colors.charcoal,
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  restockInputLabel: {
+    color: colors.charcoal,
+    fontFamily: fontFamilies.sansMedium,
+    fontSize: 13,
+  },
+  restockInput: {
+    minHeight: 48,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.ivory,
+    paddingHorizontal: spacing.md,
+    color: colors.charcoal,
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 14,
+  },
+  restockError: {
+    color: colors.error,
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  restockHint: {
+    color: colors.mocha,
+    fontFamily: fontFamilies.sansRegular,
+    fontSize: 12,
+    lineHeight: 18,
   },
 });

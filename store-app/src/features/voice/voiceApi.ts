@@ -1,13 +1,28 @@
 import { ApiError, type ProblemDetail } from "@/types/problemDetail";
 import { Platform } from "react-native";
 import { File } from "expo-file-system";
-import type { VoiceAction, VoiceHistoryMessage, VoiceProductCard, VoiceStatusResponse, VoiceTurnResult } from "./types";
+import type {
+  VoiceAction,
+  VoiceComparisonCard,
+  VoiceComparisonItem,
+  VoiceFilterCatalogAction,
+  VoiceHistoryMessage,
+  VoiceOutfitCard,
+  VoiceOutfitItem,
+  VoiceOutfitItemVariant,
+  VoiceProductCard,
+  VoiceStatusResponse,
+  VoiceTurnResult,
+} from "./types";
 
 const baseUrl = (
   process.env.EXPO_PUBLIC_API_BASE_URL ??
   process.env.EXPO_PUBLIC_API_URL ??
   "https://snidel-store-api.onrender.com"
 ).replace(/\/+$/, "");
+
+export const MAX_VOICE_IMAGE_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_VOICE_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 
 export function decodeVoiceHeader(raw: string | null): string {
   if (raw === null) return "";
@@ -70,6 +85,138 @@ async function throwVoiceError(response: Response): Promise<never> {
   throw new ApiError(problem);
 }
 
+function parseJsonHeader(raw: string | null): unknown {
+  if (!raw) return undefined;
+  try { return JSON.parse(decodeVoiceHeader(raw)); } catch { return undefined; }
+}
+
+function optionalTrimmedString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function parseProductsValue(parsed: unknown): VoiceProductCard[] | undefined {
+  if (!Array.isArray(parsed)) return undefined;
+  const valid = parsed.filter((p): p is VoiceProductCard => typeof p === "object" && p !== null && Number.isFinite(p.id) && typeof p.name === "string" && !!p.name && typeof p.slug === "string" && !!p.slug && Number.isFinite(p.basePrice) && typeof p.inStock === "boolean");
+  return valid.length ? valid : undefined;
+}
+
+export function parseVoiceProducts(raw: string | null): VoiceProductCard[] | undefined {
+  return parseProductsValue(parseJsonHeader(raw));
+}
+
+export function parseVoiceAction(raw: string | null): VoiceAction | undefined {
+  const parsed = parseJsonHeader(raw);
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const a = parsed as Record<string, unknown>;
+  const actionType = optionalTrimmedString(a.type)?.toUpperCase();
+  if (actionType === "FILTER_CATALOG") {
+    const action: VoiceFilterCatalogAction = { type: "FILTER_CATALOG" };
+    const editionCode = optionalTrimmedString(a.editionCode);
+    const categorySlug = optionalTrimmedString(a.categorySlug);
+    const maxPrice = finiteNumber(a.maxPrice);
+    const size = optionalTrimmedString(a.size);
+    const sort = optionalTrimmedString(a.sort);
+    const searchQuery = optionalTrimmedString(a.searchQuery);
+    if (editionCode) action.editionCode = editionCode;
+    if (categorySlug) action.categorySlug = categorySlug;
+    if (maxPrice !== undefined && maxPrice >= 0) action.maxPrice = maxPrice;
+    if (size) action.size = size;
+    if (sort) action.sort = sort;
+    if (searchQuery) action.searchQuery = searchQuery;
+    return action;
+  }
+  if (typeof a.slug !== "string" || !a.slug || typeof a.productName !== "string" || !a.productName) return undefined;
+  if (actionType === "OPEN_PRODUCT") return { type: "OPEN_PRODUCT", slug: a.slug, productName: a.productName };
+  if (actionType !== "ADD_TO_CART" || !Number.isFinite(a.productId) || !Number.isFinite(a.variantId) || typeof a.sku !== "string" || typeof a.colorName !== "string" || typeof a.size !== "string" || !Number.isFinite(a.unitPrice) || !Number.isFinite(a.quantity) || !Number.isFinite(a.availableStock)) return undefined;
+  return a as unknown as VoiceAction;
+}
+
+function parseOutfitVariant(raw: unknown): VoiceOutfitItemVariant | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const v = raw as Record<string, unknown>;
+  const variantId = finiteNumber(v.variantId);
+  const sku = optionalTrimmedString(v.sku);
+  const colorName = optionalTrimmedString(v.colorName);
+  const size = optionalTrimmedString(v.size);
+  const price = finiteNumber(v.price);
+  const stock = finiteNumber(v.stock);
+  if (variantId === undefined || variantId <= 0 || !sku || !colorName || !size || price === undefined || price < 0 || stock === undefined || stock < 0) return undefined;
+  const variant: VoiceOutfitItemVariant = { variantId, sku, colorName, size, price, stock };
+  const colorHex = optionalTrimmedString(v.colorHex);
+  if (colorHex) variant.colorHex = colorHex;
+  return variant;
+}
+
+function parseOutfitItem(raw: unknown): VoiceOutfitItem | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const v = raw as Record<string, unknown>;
+  const productId = finiteNumber(v.productId);
+  const slug = optionalTrimmedString(v.slug);
+  const productName = optionalTrimmedString(v.productName);
+  const basePrice = finiteNumber(v.basePrice);
+  if (productId === undefined || productId <= 0 || !slug || !productName || basePrice === undefined || basePrice < 0 || !Array.isArray(v.variants)) return undefined;
+  const variants = v.variants.map(parseOutfitVariant).filter((variant): variant is VoiceOutfitItemVariant => Boolean(variant));
+  if (variants.length === 0) return undefined;
+  const requestedSelected = finiteNumber(v.selectedVariantId);
+  const selected = variants.find((variant) => variant.variantId === requestedSelected) ?? variants.find((variant) => variant.stock > 0) ?? variants[0];
+  const item: VoiceOutfitItem = { productId, slug, productName, basePrice, selectedVariantId: selected.variantId, variants };
+  const imageUrl = optionalTrimmedString(v.imageUrl);
+  if (imageUrl) item.imageUrl = imageUrl;
+  return item;
+}
+
+function parseOutfitValue(parsed: unknown): VoiceOutfitCard | undefined {
+  const root = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (typeof root !== "object" || root === null || Array.isArray(root)) return undefined;
+  const r = root as Record<string, unknown>;
+  const title = optionalTrimmedString(r.title);
+  if (!title || !Array.isArray(r.items)) return undefined;
+  const reason = optionalTrimmedString(r.reason) ?? "";
+  const items = r.items.map(parseOutfitItem).filter((item): item is VoiceOutfitItem => Boolean(item));
+  if (items.length === 0) return undefined;
+  return { title, reason, items };
+}
+
+export function parseVoiceOutfit(raw: string | null): VoiceOutfitCard | undefined {
+  return parseOutfitValue(parseJsonHeader(raw));
+}
+
+function parseComparisonItem(raw: unknown): VoiceComparisonItem | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const v = raw as Record<string, unknown>;
+  const slug = optionalTrimmedString(v.slug);
+  const name = optionalTrimmedString(v.name) ?? optionalTrimmedString(v.productName);
+  const basePrice = finiteNumber(v.basePrice) ?? finiteNumber(v.price);
+  if (!slug || !name || basePrice === undefined || basePrice < 0 || typeof v.inStock !== "boolean") return undefined;
+  const item: VoiceComparisonItem = { slug, name, basePrice, inStock: v.inStock };
+  const editionCode = optionalTrimmedString(v.editionCode);
+  const primaryImageUrl = optionalTrimmedString(v.primaryImageUrl) ?? optionalTrimmedString(v.imageUrl);
+  const highlight = optionalTrimmedString(v.highlight);
+  if (editionCode) item.editionCode = editionCode;
+  if (primaryImageUrl) item.primaryImageUrl = primaryImageUrl;
+  if (highlight) item.highlight = highlight;
+  return item;
+}
+
+function parseComparisonValue(parsed: unknown): VoiceComparisonCard | undefined {
+  const root = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (typeof root !== "object" || root === null || Array.isArray(root)) return undefined;
+  const r = root as Record<string, unknown>;
+  const title = optionalTrimmedString(r.title);
+  if (!title || !Array.isArray(r.items)) return undefined;
+  const items = r.items.map(parseComparisonItem).filter((item): item is VoiceComparisonItem => Boolean(item));
+  if (items.length === 0) return undefined;
+  return { title, items };
+}
+
+export function parseVoiceComparison(raw: string | null): VoiceComparisonCard | undefined {
+  return parseComparisonValue(parseJsonHeader(raw));
+}
+
 async function readVoiceTurn(response: Response): Promise<VoiceTurnResult> {
   if (!response.ok) return throwVoiceError(response);
   const userText = decodeVoiceHeader(response.headers.get("X-User-Text"));
@@ -77,9 +224,11 @@ async function readVoiceTurn(response: Response): Promise<VoiceTurnResult> {
   const sttProvider = decodeVoiceHeader(response.headers.get("X-Voice-STT-Provider")) || undefined;
   const products = parseVoiceProducts(response.headers.get("X-Voice-Products"));
   const action = parseVoiceAction(response.headers.get("X-Voice-Action"));
+  const outfit = parseVoiceOutfit(response.headers.get("X-Voice-Outfit"));
+  const comparison = parseVoiceComparison(response.headers.get("X-Voice-Comparison"));
   if (Platform.OS !== "web") {
     const bytes = new Uint8Array(await response.arrayBuffer());
-    return { audioBytes: bytes, userText, replyText, sttProvider, products, action };
+    return { audioBytes: bytes, userText, replyText, sttProvider, products, action, outfit, comparison };
   }
   return {
     audioBlob: await response.blob(),
@@ -88,27 +237,9 @@ async function readVoiceTurn(response: Response): Promise<VoiceTurnResult> {
     sttProvider,
     products,
     action,
+    outfit,
+    comparison,
   };
-}
-
-function parseJsonHeader(raw: string | null): unknown {
-  if (!raw) return undefined;
-  try { return JSON.parse(decodeVoiceHeader(raw)); } catch { return undefined; }
-}
-export function parseVoiceProducts(raw: string | null): VoiceProductCard[] | undefined {
-  const parsed = parseJsonHeader(raw);
-  if (!Array.isArray(parsed)) return undefined;
-  const valid = parsed.filter((p): p is VoiceProductCard => typeof p === "object" && p !== null && Number.isFinite(p.id) && typeof p.name === "string" && !!p.name && typeof p.slug === "string" && !!p.slug && Number.isFinite(p.basePrice) && typeof p.inStock === "boolean");
-  return valid.length ? valid : undefined;
-}
-export function parseVoiceAction(raw: string | null): VoiceAction | undefined {
-  const a = parseJsonHeader(raw);
-  if (typeof a !== "object" || a === null) return undefined;
-  const v = a as Record<string, unknown>;
-  if (typeof v.slug !== "string" || !v.slug || typeof v.productName !== "string" || !v.productName) return undefined;
-  if (v.type === "OPEN_PRODUCT") return { type: "OPEN_PRODUCT", slug: v.slug, productName: v.productName };
-  if (v.type !== "ADD_TO_CART" || !Number.isFinite(v.productId) || !Number.isFinite(v.variantId) || typeof v.sku !== "string" || typeof v.colorName !== "string" || typeof v.size !== "string" || !Number.isFinite(v.unitPrice) || !Number.isFinite(v.quantity) || !Number.isFinite(v.availableStock)) return undefined;
-  return v as unknown as VoiceAction;
 }
 
 export async function getVoiceStatus(signal?: AbortSignal): Promise<VoiceStatusResponse> {
@@ -172,5 +303,85 @@ export async function sendVoiceText({
     body: JSON.stringify({ text, history: trimVoiceHistory(history), ...(editionCode ? { editionCode } : {}) }),
     signal,
   });
+  return readVoiceTurn(response);
+}
+
+export interface VoiceImageUpload {
+  uri: string;
+  fileName?: string | null;
+  mimeType?: string | null;
+  size?: number;
+  /** Web-only File returned by expo-image-picker; native uploads stream from uri. */
+  file?: Blob | null;
+}
+
+function normalizeVoiceImageType(mimeType?: string | null): string {
+  const normalized = (mimeType ?? "").trim().toLowerCase();
+  return normalized === "image/jpg" ? "image/jpeg" : normalized;
+}
+
+export function validateVoiceImage(image: VoiceImageUpload): string | undefined {
+  const type = normalizeVoiceImageType(image.mimeType);
+  if (!(ALLOWED_VOICE_IMAGE_TYPES as readonly string[]).includes(type)) {
+    return "Chỉ hỗ trợ ảnh JPG, PNG hoặc WEBP. Vui lòng chọn ảnh khác.";
+  }
+  if (image.size !== undefined && image.size > MAX_VOICE_IMAGE_BYTES) {
+    return "Ảnh vượt quá dung lượng 5 MB. Vui lòng chọn ảnh nhỏ hơn.";
+  }
+  if (image.size === 0) {
+    return "Ảnh không hợp lệ hoặc rỗng. Vui lòng chọn ảnh khác.";
+  }
+  return undefined;
+}
+
+export async function sendVoiceImageStylist({
+  image,
+  question,
+  editionCode,
+  signal,
+}: {
+  image: VoiceImageUpload;
+  question?: string;
+  editionCode?: string;
+  signal?: AbortSignal;
+}): Promise<VoiceTurnResult> {
+  const validationError = validateVoiceImage(image);
+  if (validationError) throw new Error(validationError);
+  const mimeType = normalizeVoiceImageType(image.mimeType);
+  const fileName = image.fileName?.trim() || (mimeType === "image/png" ? "stylist-image.png" : mimeType === "image/webp" ? "stylist-image.webp" : "stylist-image.jpg");
+  const form = new FormData();
+  if (image.file) {
+    form.append("image", image.file, fileName);
+  } else {
+    const imageFile = new File(image.uri);
+    const filePart: VoiceNativeFilePart = {
+      name: fileName,
+      type: mimeType,
+      bytes: () => imageFile.bytes(),
+    };
+    form.append("image", filePart as unknown as Blob);
+  }
+  const cleanQuestion = question?.trim();
+  if (cleanQuestion) form.append("question", cleanQuestion);
+  if (editionCode) form.append("editionCode", editionCode);
+  const response = await fetch(`${baseUrl}/api/v1/voice/image-stylist`, {
+    method: "POST",
+    headers: { Accept: "application/json, application/problem+json" },
+    body: form,
+    signal,
+  });
+  if (!response.ok) return throwVoiceError(response);
+  const contentType = response.headers.get("content-type") ?? "";
+  if (contentType.includes("application/json")) {
+    // Backend /image-stylist returns JSON (no TTS audio) instead of X-Voice-* headers.
+    const payload = await response.json() as Record<string, unknown>;
+    return {
+      userText: cleanQuestion ?? "",
+      replyText: typeof payload.replyText === "string" ? payload.replyText : "",
+      products: parseProductsValue(payload.products),
+      outfit: parseOutfitValue(payload.outfit),
+      comparison: parseComparisonValue(payload.comparison),
+    };
+  }
   return readVoiceTurn(response);
 }

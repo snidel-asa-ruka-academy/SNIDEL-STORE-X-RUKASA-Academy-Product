@@ -17,8 +17,20 @@ export {
   type ResolvedGalleryItem,
 } from "./media";
 export {
+  subscribeRestockAlert,
+  type RestockSubscription,
+  type SubscribeRestockAlertInput,
+} from "./restockApi";
+export {
   CATALOG_QUERY_KEYS,
   useCategoriesQuery,
   useProductDetailQuery,
   useProductsQuery,
 } from "./useCatalogQueries";
+export {
+  buildVibeSearchQueryString,
+  searchByVibe,
+  type VibeSearchItem,
+  type VibeSearchMode,
+  type VibeSearchResponse,
+} from "./vibeSearchApi";

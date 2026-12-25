@@ -1,10 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
+import { useRouter } from "expo-router";
+import * as ImagePicker from "expo-image-picker";
 import { AudioModule, createAudioPlayer, RecordingPresets, setAudioModeAsync, type AudioPlayer, type AudioRecorder } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { ApiError } from "@/types/problemDetail";
-import type { VoiceAddToCartAction, VoiceActionFeedback, VoiceHistoryMessage, VoiceMessage, VoiceOpenProductAction, VoiceStatusResponse, VoiceStylistState } from "./types";
-import { getVoiceStatus, sendVoiceAudio, sendVoiceAudioFile, sendVoiceText, trimVoiceHistory } from "./voiceApi";
+import { formatVnd } from "@/lib/format";
+import { useFilterStore, type CatalogSortOption } from "@/features/catalog";
+import type {
+  VoiceActionFeedback,
+  VoiceAddToCartAction,
+  VoiceFilterCatalogAction,
+  VoiceHistoryMessage,
+  VoiceImageSource,
+  VoiceMessage,
+  VoiceOpenProductAction,
+  VoiceOutfitCard,
+  VoiceOutfitCartResult,
+  VoiceStatusResponse,
+  VoiceStylistState,
+  VoiceTurnResult,
+} from "./types";
+import {
+  getVoiceStatus,
+  sendVoiceAudio,
+  sendVoiceAudioFile,
+  sendVoiceImageStylist,
+  sendVoiceText,
+  trimVoiceHistory,
+  validateVoiceImage,
+  type VoiceImageUpload,
+} from "./voiceApi";
 
 interface SpeechRecognitionResultLike { [index: number]: { transcript: string }; }
 interface SpeechRecognitionEventLike { results: ArrayLike<SpeechRecognitionResultLike>; }
@@ -24,7 +50,38 @@ interface SpeechWindow extends Window {
 }
 
 export interface UseVoiceStylistOptions { onOpenProduct?: (slug: string) => void; onAddToCart?: (action: VoiceAddToCartAction) => Promise<{ ok: boolean; message: string }>; }
+export interface VoicePickedImage extends VoiceImageUpload { previewUri: string; size: number; }
+const normalizeSort = (raw?: string | null): CatalogSortOption | undefined => {
+  const value = raw?.trim().toLowerCase();
+  if (!value) return undefined;
+  if (["baseprice,asc", "base_price,asc", "price,asc", "price-asc", "price_asc"].includes(value)) return "price,asc";
+  if (["baseprice,desc", "base_price,desc", "price,desc", "price-desc", "price_desc"].includes(value)) return "price,desc";
+  if (["createdat,desc", "created_at,desc", "newest"].includes(value)) return "createdAt,desc";
+  return undefined;
+};
+const filterCatalogFeedback = (action: VoiceFilterCatalogAction): string => {
+  const parts: string[] = [];
+  if (action.editionCode === "1023") parts.push("bộ sưu tập 1023 · MY SELECT");
+  if (action.editionCode === "1201") parts.push("bộ sưu tập 1201 · HOLIDAY");
+  if (action.categorySlug) parts.push(`danh mục ${action.categorySlug}`);
+  if (typeof action.maxPrice === "number") parts.push(`giá tối đa ${formatVnd(action.maxPrice)}`);
+  const sort = normalizeSort(action.sort);
+  if (sort === "price,asc") parts.push("giá tăng dần");
+  if (sort === "price,desc") parts.push("giá giảm dần");
+  if (sort === "createdAt,desc") parts.push("mới nhất");
+  if (action.searchQuery) parts.push(`từ khóa “${action.searchQuery}”`);
+  return parts.length ? `Mình đã mở tìm kiếm với bộ lọc phù hợp: ${parts.join(", ")}.` : "Mình đã mở trang tìm kiếm để bạn xem thêm các gợi ý nhé.";
+};
+const inferImageType = (asset: ImagePicker.ImagePickerAsset): string => {
+  const declared = (asset.mimeType ?? asset.file?.type ?? "").trim().toLowerCase();
+  if (declared) return declared === "image/jpg" ? "image/jpeg" : declared;
+  const name = (asset.fileName ?? asset.uri).toLowerCase();
+  if (name.endsWith(".png")) return "image/png";
+  if (name.endsWith(".webp")) return "image/webp";
+  return "image/jpeg";
+};
 export function useVoiceStylist(editionCode?: string, options?: UseVoiceStylistOptions) {
+  const router = useRouter();
   const [status, setStatus] = useState<VoiceStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -126,15 +183,31 @@ export function useVoiceStylist(editionCode?: string, options?: UseVoiceStylistO
   const dismissActionFeedback = useCallback(() => setActionFeedback(null), []);
   useEffect(() => () => stopAll(), [stopAll]);
 
-  const playTurn = useCallback(async (result: Awaited<ReturnType<typeof sendVoiceText>>) => {
+  const playTurn = useCallback(async (result: VoiceTurnResult) => {
     setActionFeedback(null);
     cancelPendingAction();
     setMessages((current) => [
       ...current,
       { id: `${Date.now()}-user`, role: "user", content: result.userText, sttProvider: result.sttProvider, createdAt: new Date().toISOString() },
-      { id: `${Date.now()}-assistant`, role: "assistant", content: result.replyText, products: result.products, action: result.action, createdAt: new Date().toISOString() },
+      { id: `${Date.now()}-assistant`, role: "assistant", content: result.replyText, products: result.products, action: result.action, outfit: result.outfit, comparison: result.comparison, createdAt: new Date().toISOString() },
     ]);
     if (result.action?.type === "ADD_TO_CART" && onAddToCartRef.current) { const action = result.action; void onAddToCartRef.current(action).then((res) => setActionFeedback({ kind: res.ok ? "success" : "error", text: res.message, slug: action.slug, canViewCart: res.ok })).catch(() => setActionFeedback({ kind: "error", text: "Không thể thêm vào giỏ hàng.", slug: action.slug })); }
+    if (result.action?.type === "FILTER_CATALOG") {
+      const filterAction = result.action;
+      const edition = filterAction.editionCode === "1023" || filterAction.editionCode === "1201" ? filterAction.editionCode : undefined;
+      const sort = normalizeSort(filterAction.sort);
+      useFilterStore.getState().setFilter({
+        q: filterAction.searchQuery ?? "",
+        categorySlug: filterAction.categorySlug ?? undefined,
+        editionCode: edition,
+        editLabel: undefined,
+        minPrice: undefined,
+        maxPrice: typeof filterAction.maxPrice === "number" ? filterAction.maxPrice : undefined,
+        ...(sort ? { sort } : {}),
+      });
+      setActionFeedback({ kind: "success", text: filterCatalogFeedback(filterAction) });
+      router.push("/search");
+    }
     if (result.action?.type === "OPEN_PRODUCT") { pendingOpenActionRef.current = result.action; setPendingOpenAction(result.action); }
     const completePlaybackAndTriggerPendingOpen = () => { cleanupMedia(); const pending = pendingOpenActionRef.current; cancelPendingAction(); if (pending) onOpenProductRef.current?.(pending.slug); };
     const scheduleFallbackOpen = () => { if (openTimerRef.current) clearTimeout(openTimerRef.current); openTimerRef.current = setTimeout(() => { const pending = pendingOpenActionRef.current; pendingOpenActionRef.current = null; openTimerRef.current = null; setPendingOpenAction(null); if (pending) onOpenProductRef.current?.(pending.slug); }, 1500); };
@@ -206,6 +279,109 @@ export function useVoiceStylist(editionCode?: string, options?: UseVoiceStylistO
       if (abortRef.current === controller) abortRef.current = null;
     }
   }, [editionCode, messages, playTurn, stopAll]);
+
+  const pickImage = useCallback(async (source: VoiceImageSource): Promise<VoicePickedImage | null> => {
+    setError(null);
+    try {
+      if (Platform.OS !== "web") {
+        const permission = source === "camera"
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          setError(source === "camera" ? "Bạn cần cho phép truy cập camera để chụp ảnh." : "Bạn cần cho phép truy cập thư viện ảnh để chọn ảnh.");
+          return null;
+        }
+      }
+      const result = source === "camera"
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.85, allowsEditing: false })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.85, allowsMultipleSelection: false });
+      if (result.canceled) return null;
+      const asset = result.assets[0];
+      if (!asset) { setError("Ảnh không hợp lệ hoặc rỗng. Vui lòng chọn ảnh khác."); return null; }
+      const mimeType = inferImageType(asset);
+      let size = asset.file?.size ?? asset.fileSize;
+      if (size === undefined && Platform.OS !== "web") {
+        try { const nativeFile = new File(asset.uri); if (nativeFile.exists && nativeFile.size !== null) size = nativeFile.size; } catch { /* Fall back to server-side validation. */ }
+      }
+      const picked: VoicePickedImage = { uri: asset.uri, previewUri: asset.uri, fileName: asset.fileName ?? undefined, mimeType, size: size ?? 0, file: asset.file };
+      const validationError = validateVoiceImage(picked);
+      if (validationError) { setError(validationError); return null; }
+      return picked;
+    } catch {
+      setError("Không thể mở thư viện ảnh. Vui lòng thử lại.");
+      return null;
+    }
+  }, []);
+
+  const sendImage = useCallback(async (image: VoicePickedImage, question?: string): Promise<boolean> => {
+    const validationError = validateVoiceImage(image);
+    if (validationError) { setError(validationError); return false; }
+    stopAll();
+    setError(null);
+    setState("processing");
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const result = await sendVoiceImageStylist({ image, question, editionCode, signal: controller.signal });
+      await playTurn({ ...result, userText: result.userText || question?.trim() || "Ảnh bạn vừa gửi" });
+      return true;
+    } catch (caught) {
+      if (controller.signal.aborted) return false;
+      setState("error");
+      setError(caught instanceof Error ? caught.message : "Không gửi được ảnh.");
+      return false;
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+    }
+  }, [editionCode, playTurn, stopAll]);
+
+  const addOutfitToCart = useCallback(async (outfit: VoiceOutfitCard, selectedVariantIds?: Record<number, number>): Promise<VoiceOutfitCartResult> => {
+    const totalCount = outfit.items.length;
+    const addedNames: string[] = [];
+    const failures: string[] = [];
+    for (const item of outfit.items) {
+      const requestedId = selectedVariantIds?.[item.productId] ?? item.selectedVariantId;
+      const variant = item.variants.find((candidate) => candidate.variantId === requestedId) ?? item.variants.find((candidate) => candidate.variantId === item.selectedVariantId) ?? item.variants[0];
+      if (!variant) { failures.push(`${item.productName} chưa có biến thể phù hợp`); continue; }
+      if (variant.stock <= 0) { failures.push(`${item.productName} (${variant.colorName} · ${variant.size}) đã hết hàng`); continue; }
+      if (!onAddToCartRef.current) { failures.push(`${item.productName} (${variant.colorName} · ${variant.size})`); continue; }
+      try {
+        const result = await onAddToCartRef.current({
+          type: "ADD_TO_CART",
+          slug: item.slug,
+          productId: item.productId,
+          productName: item.productName,
+          variantId: variant.variantId,
+          sku: variant.sku,
+          colorName: variant.colorName,
+          colorHex: variant.colorHex ?? null,
+          size: variant.size,
+          imageUrl: item.imageUrl ?? null,
+          unitPrice: variant.price,
+          quantity: 1,
+          availableStock: variant.stock,
+        });
+        if (result.ok) addedNames.push(item.productName);
+        else failures.push(`${item.productName} (${variant.colorName} · ${variant.size})`);
+      } catch {
+        failures.push(`${item.productName} (${variant.colorName} · ${variant.size})`);
+      }
+    }
+    const addedCount = addedNames.length;
+    if (totalCount > 0 && addedCount === totalCount && failures.length === 0) {
+      const message = `Đã thêm cả set "${outfit.title}" (${addedCount} món) vào giỏ hàng.`;
+      setActionFeedback({ kind: "success", text: message, canViewCart: true });
+      return { ok: true, addedCount, totalCount, message };
+    }
+    if (addedCount > 0) {
+      const message = `Đã thêm ${addedCount}/${totalCount} món của set "${outfit.title}" vào giỏ hàng. Chưa thêm được: ${failures.join("; ")}.`;
+      setActionFeedback({ kind: "error", text: message, canViewCart: true });
+      return { ok: false, addedCount, totalCount, message };
+    }
+    const message = failures.length > 0 ? `Chưa thể thêm cả set vào giỏ: ${failures.join("; ")}.` : "Set này chưa có món nào để thêm vào giỏ.";
+    setActionFeedback({ kind: "error", text: message });
+    return { ok: false, addedCount, totalCount, message };
+  }, []);
 
   const startSpeechFallback = useCallback(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return false;
@@ -379,5 +555,5 @@ export function useVoiceStylist(editionCode?: string, options?: UseVoiceStylistO
     }
   }, [editionCode, messages, playTurn]);
 
-  return { status, loadingStatus, statusError, state, messages, error, setError, loadStatus, startRecording, stopAndSendRecording, startSpeechFallback, submitText, stopAll, pendingOpenAction, actionFeedback, dismissActionFeedback, cancelPendingAction, confirmPendingActionNow };
+  return { status, loadingStatus, statusError, state, messages, error, setError, loadStatus, startRecording, stopAndSendRecording, startSpeechFallback, submitText, pickImage, sendImage, addOutfitToCart, stopAll, pendingOpenAction, actionFeedback, dismissActionFeedback, cancelPendingAction, confirmPendingActionNow };
 }

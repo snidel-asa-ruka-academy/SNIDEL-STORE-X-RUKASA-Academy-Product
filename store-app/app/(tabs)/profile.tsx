@@ -9,6 +9,7 @@ import {
   MapPin,
   QrCode,
   Search,
+  Shirt,
   Sparkles,
 } from "lucide-react-native";
 import { Badge, Button, LabeledInput, StateView, TopBar } from "@/components/ui";
@@ -118,6 +119,11 @@ export default function ProfileScreen() {
       label: "Phòng thử đồ AI (Virtual Try-On)",
       icon: <Sparkles size={18} color={colors.textPrimary} strokeWidth={1.8} />,
       onPress: () => router.push("/ai-tryon"),
+    },
+    {
+      label: "Tủ đồ số (Digital Closet)",
+      icon: <Shirt size={18} color={colors.textPrimary} strokeWidth={1.8} />,
+      onPress: () => router.push("/closet"),
     },
     {
       label: "Tra cứu đơn hàng không cần đăng nhập",

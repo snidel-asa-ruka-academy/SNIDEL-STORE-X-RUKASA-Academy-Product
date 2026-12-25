@@ -1,11 +1,14 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Mic, Send, Square, Volume2 } from "lucide-react-native";
+import { BellRing, Check, ImagePlus, Camera, Mic, Send, ShoppingBag, Sparkles, Square, Volume2, X } from "lucide-react-native";
 import { TopBar } from "@/components/ui/TopBar";
-import { useVoiceStylist } from "@/features/voice";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { useVoiceStylist, type VoicePickedImage } from "@/features/voice";
+import type { VoiceComparisonCard, VoiceOutfitCard, VoiceOutfitItem, VoiceOutfitItemVariant } from "@/features/voice";
 import { useAuthStore } from "@/features/auth";
 import { useAddCartItemMutation, useGuestCartStore } from "@/features/cart";
 import { resolveProductImageSource } from "@/features/catalog";
@@ -19,6 +22,187 @@ const suggestions = [
   "Tư vấn màu sắc cho buổi hẹn cuối tuần",
 ];
 
+function resolveInitialVariantId(item: VoiceOutfitItem): number {
+  return (
+    item.variants.find((candidate) => candidate.variantId === item.selectedVariantId)?.variantId ??
+    item.variants.find((candidate) => candidate.stock > 0)?.variantId ??
+    item.variants[0]?.variantId ??
+    item.selectedVariantId
+  );
+}
+
+function OutfitLookbookCard({
+  outfit,
+  onOpenProduct,
+  onAddOutfitToCart,
+}: {
+  outfit: VoiceOutfitCard;
+  onOpenProduct: (slug: string) => void;
+  onAddOutfitToCart: (outfit: VoiceOutfitCard, selectedVariantIds?: Record<number, number>) => Promise<unknown>;
+}) {
+  const [selectedByProduct, setSelectedByProduct] = useState<Record<number, number>>(() =>
+    Object.fromEntries(outfit.items.map((item) => [item.productId, resolveInitialVariantId(item)])),
+  );
+  const [adding, setAdding] = useState(false);
+
+  const selectedRows = useMemo(
+    () =>
+      outfit.items.map((item) => {
+        const selectedId = selectedByProduct[item.productId] ?? resolveInitialVariantId(item);
+        const variant =
+          item.variants.find((candidate) => candidate.variantId === selectedId) ??
+          item.variants.find((candidate) => candidate.variantId === item.selectedVariantId) ??
+          item.variants[0];
+        const sizes = Array.from(new Set(item.variants.map((candidate) => candidate.size)));
+        return { item, variant, sizes };
+      }),
+    [outfit.items, selectedByProduct],
+  );
+
+  const totalPrice = selectedRows.reduce((sum, { item, variant }) => sum + (variant?.price ?? item.basePrice), 0);
+  const allSelectedInStock =
+    selectedRows.length > 0 && selectedRows.every(({ variant }) => variant !== undefined && variant.stock > 0);
+
+  const selectVariant = (item: VoiceOutfitItem, variant: VoiceOutfitItemVariant) => {
+    if (variant.stock <= 0) return;
+    setSelectedByProduct((current) => ({ ...current, [item.productId]: variant.variantId }));
+  };
+
+  const selectSize = (item: VoiceOutfitItem, size: string, currentVariant?: VoiceOutfitItemVariant) => {
+    const matches = item.variants.filter((candidate) => candidate.size === size);
+    if (matches.length === 0) return;
+    const next =
+      matches.find((candidate) => candidate.stock > 0 && candidate.colorName === currentVariant?.colorName) ??
+      matches.find((candidate) => candidate.stock > 0) ??
+      matches.find((candidate) => candidate.colorName === currentVariant?.colorName) ??
+      matches[0];
+    if (next) selectVariant(item, next);
+  };
+
+  const handleAddSet = async () => {
+    if (adding || !allSelectedInStock) return;
+    setAdding(true);
+    try {
+      await onAddOutfitToCart(outfit, selectedByProduct);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  return (
+    <View accessibilityLabel={`Lookbook: ${outfit.title}`} style={styles.editorialCard}>
+      <View style={styles.cardLabelRow}>
+        <Sparkles size={12} color={colors.mocha} strokeWidth={1.8} />
+        <Text style={styles.cardLabel}>Lookbook</Text>
+      </View>
+      <Text style={styles.cardTitle}>{outfit.title}</Text>
+      {outfit.reason ? <Text style={styles.cardReason}>{outfit.reason}</Text> : null}
+
+      <View style={styles.outfitList}>
+        {selectedRows.map(({ item, variant, sizes }) => (
+          <View key={item.productId} style={styles.outfitRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Xem ${item.productName}`}
+              onPress={() => onOpenProduct(item.slug)}
+              style={styles.outfitThumb}
+            >
+              <Image source={resolveProductImageSource(item.slug, item.imageUrl)} style={styles.outfitImage} contentFit="cover" cachePolicy="memory-disk" />
+            </Pressable>
+            <View style={styles.outfitInfo}>
+              <View style={styles.outfitHeader}>
+                <Pressable accessibilityRole="button" onPress={() => onOpenProduct(item.slug)} style={{ flex: 1 }}>
+                  <Text style={styles.outfitName}>{item.productName}</Text>
+                </Pressable>
+                <Text style={styles.outfitPrice}>{formatVnd(variant?.price ?? item.basePrice)}</Text>
+              </View>
+              {variant ? (
+                <View style={styles.outfitColorRow}>
+                  {variant.colorHex ? <View style={[styles.colorDot, { backgroundColor: variant.colorHex }]} /> : null}
+                  <Text style={styles.outfitMeta}>{variant.colorName}</Text>
+                </View>
+              ) : null}
+              <View accessibilityLabel={`Chọn size cho ${item.productName}`} style={styles.sizeRow}>
+                {sizes.map((size) => {
+                  const sizeVariants = item.variants.filter((candidate) => candidate.size === size);
+                  const available = sizeVariants.some((candidate) => candidate.stock > 0);
+                  const selected = variant?.size === size;
+                  return (
+                    <Pressable
+                      key={size}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected, disabled: !available }}
+                      disabled={!available}
+                      onPress={() => selectSize(item, size, variant)}
+                      style={[styles.sizePill, selected && styles.sizePillSelected, !available && styles.sizePillUnavailable]}
+                    >
+                      <Text style={[styles.sizePillText, selected && styles.sizePillTextSelected, !available && styles.sizePillTextUnavailable]}>{size}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.cardDivider} />
+      <View style={styles.totalRow}>
+        <Text style={styles.totalLabel}>Tổng set</Text>
+        <Text style={styles.totalValue}>{formatVnd(totalPrice)}</Text>
+      </View>
+      {!allSelectedInStock ? <Text style={styles.stockWarning}>Một số món đã chọn đang hết hàng. Chọn size khác giúp mình nhé.</Text> : null}
+      <Button
+        label="Thêm cả set vào giỏ"
+        fullWidth
+        loading={adding}
+        disabled={!allSelectedInStock}
+        onPress={() => void handleAddSet()}
+        style={{ marginTop: spacing.sm }}
+      />
+    </View>
+  );
+}
+
+function ComparisonTableCard({
+  comparison,
+  onOpenProduct,
+}: {
+  comparison: VoiceComparisonCard;
+  onOpenProduct: (slug: string) => void;
+}) {
+  return (
+    <View accessibilityLabel={`So sánh: ${comparison.title}`} style={styles.editorialCard}>
+      <View style={styles.cardLabelRow}>
+        <Sparkles size={12} color={colors.mocha} strokeWidth={1.8} />
+        <Text style={styles.cardLabel}>So sánh</Text>
+      </View>
+      <Text style={styles.cardTitle}>{comparison.title}</Text>
+      <View style={styles.compareList}>
+        {comparison.items.map((item) => (
+          <View key={item.slug} style={styles.compareRow}>
+            <View style={styles.compareHeader}>
+              <Image source={resolveProductImageSource(item.slug, item.primaryImageUrl)} style={styles.compareImage} contentFit="cover" cachePolicy="memory-disk" />
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={styles.outfitName}>{item.name}</Text>
+                <Text style={styles.comparePrice}>{formatVnd(item.basePrice)}</Text>
+                <View style={styles.compareMetaRow}>
+                  <Badge label={item.inStock ? "Còn hàng" : "Hết hàng"} tone={item.inStock ? "mint" : "cream"} />
+                  <Text style={styles.outfitMeta}>Edition {item.editionCode ?? "—"}</Text>
+                </View>
+              </View>
+            </View>
+            <Text style={styles.compareHighlight}>{item.highlight ?? "—"}</Text>
+            <Pressable accessibilityRole="button" onPress={() => onOpenProduct(item.slug)} style={styles.compareLink}>
+              <Text style={styles.compareLinkText}>Xem sản phẩm</Text>
+            </Pressable>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export default function VoiceStylistScreen() {
   const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
@@ -26,6 +210,8 @@ export default function VoiceStylistScreen() {
   const addGuestItem = useGuestCartStore((s) => s.addItem);
   const [text, setText] = useState("");
   const [edition, setEdition] = useState<string | undefined>(undefined);
+  const [pendingImage, setPendingImage] = useState<VoicePickedImage | null>(null);
+  const [sendingImage, setSendingImage] = useState(false);
   const voice = useVoiceStylist(edition, {
     onOpenProduct: (slug) => router.push({ pathname: "/product/[slug]", params: { slug } }),
     onAddToCart: async (action) => {
@@ -43,12 +229,34 @@ export default function VoiceStylistScreen() {
   const statusLabel = voice.state === "recording" ? "Đang nghe…" : voice.state === "processing" ? "Đang suy nghĩ…" : voice.state === "speaking" ? "Đang trả lời…" : "";
   const configured = voice.status?.enabled && voice.status.sttConfigured && voice.status.llmConfigured && voice.status.ttsConfigured;
 
+  const handleAttach = async (source: "library" | "camera") => {
+    if (busy || sendingImage || voice.state === "recording") return;
+    const picked = await voice.pickImage(source);
+    if (picked) setPendingImage(picked);
+  };
+
   const send = () => {
+    if (pendingImage) {
+      if (busy || sendingImage) return;
+      const question = text.trim();
+      setSendingImage(true);
+      void voice.sendImage(pendingImage, question).then((ok) => {
+        setSendingImage(false);
+        if (ok) {
+          setPendingImage(null);
+          setText("");
+        }
+      });
+      return;
+    }
     const message = text.trim();
     if (!message) return;
     setText("");
     void voice.submitText(message);
   };
+
+  const canSend = Boolean(pendingImage) || Boolean(text.trim());
+  const sendDisabled = !canSend || busy || sendingImage;
 
   return (
     <SafeAreaView style={styles.screen} edges={["top", "bottom"]}>
@@ -90,20 +298,53 @@ export default function VoiceStylistScreen() {
                   <View style={styles.productInfo}><Text numberOfLines={2} style={styles.productName}>{p.name}</Text><Text style={styles.productPrice}>{formatVnd(p.basePrice)}</Text><Text style={styles.productMeta}>{p.editionCode ? `${p.editionCode} · ` : ""}{p.inStock ? "Còn hàng" : "Hết hàng"}</Text></View>
                   <Text style={styles.productLink}>Xem ›</Text>
                 </Pressable>)}</View>}
+                {message.role === "assistant" && message.outfit && message.outfit.items.length > 0 ? (
+                  <OutfitLookbookCard
+                    outfit={message.outfit}
+                    onOpenProduct={(slug) => { voice.stopAll(); router.push({ pathname: "/product/[slug]", params: { slug } }); }}
+                    onAddOutfitToCart={voice.addOutfitToCart}
+                  />
+                ) : null}
+                {message.role === "assistant" && message.comparison && message.comparison.items.length > 0 ? (
+                  <ComparisonTableCard
+                    comparison={message.comparison}
+                    onOpenProduct={(slug) => { voice.stopAll(); router.push({ pathname: "/product/[slug]", params: { slug } }); }}
+                  />
+                ) : null}
               </View>
             ))}
             {voice.pendingOpenAction && <View style={styles.actionBanner}><Text style={styles.actionText}>{`Sắp mở ${voice.pendingOpenAction.productName} sau khi đọc xong…`}</Text><View style={styles.bannerActions}><Pressable accessibilityRole="button" onPress={voice.confirmPendingActionNow} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Mở ngay</Text></Pressable><Pressable accessibilityRole="button" onPress={voice.cancelPendingAction} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Hủy</Text></Pressable></View></View>}
             {voice.actionFeedback && <View style={[styles.actionBanner, voice.actionFeedback.kind === "error" && styles.feedbackError]}><Text style={[styles.actionText, voice.actionFeedback.kind === "error" && styles.errorText]}>{voice.actionFeedback.text}</Text><View style={styles.bannerActions}>{voice.actionFeedback.canViewCart && <Pressable accessibilityRole="button" onPress={() => { voice.stopAll(); router.push("/(tabs)/cart"); }} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Xem giỏ hàng</Text></Pressable>}{voice.actionFeedback.slug && <Pressable accessibilityRole="button" onPress={() => { voice.stopAll(); router.push({ pathname: "/product/[slug]", params: { slug: voice.actionFeedback!.slug! } }); }} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Xem sản phẩm</Text></Pressable>}<Pressable accessibilityRole="button" onPress={voice.dismissActionFeedback} style={styles.bannerButton}><Text style={styles.bannerButtonText}>Đóng</Text></Pressable></View></View>}
-            {statusLabel ? <View style={styles.liveStatus}><ActivityIndicator size="small" color={colors.mocha} /><Text style={styles.bodyText}>{statusLabel}</Text></View> : null}
+            {statusLabel ? <View style={styles.liveStatus}><ActivityIndicator size="small" color={colors.mocha} /><Text style={styles.bodyText}>{sendingImage ? "Đang tải ảnh…" : statusLabel}</Text></View> : null}
             {voice.error ? <View style={styles.errorBox}><Text style={styles.errorText}>{voice.error}</Text></View> : null}
           </ScrollView>
         </>
       )}
 
       <View style={styles.controls}>
+        {pendingImage ? (
+          <View style={styles.imageChip}>
+            <Image source={{ uri: pendingImage.previewUri }} style={styles.imagePreview} contentFit="cover" />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text numberOfLines={1} style={styles.imageName}>{pendingImage.fileName ?? "Ảnh đính kèm"}</Text>
+              <Text style={styles.imageMeta}>{pendingImage.size > 0 ? `${Math.max(1, Math.round(pendingImage.size / 1024))} KB` : "Sẵn sàng gửi"}</Text>
+            </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="Bỏ ảnh đính kèm" disabled={sendingImage} onPress={() => setPendingImage(null)} style={styles.imageRemove}>
+              <X size={16} color={colors.charcoal} strokeWidth={1.8} />
+            </Pressable>
+          </View>
+        ) : null}
         <View style={styles.inputRow}>
-          <TextInput accessibilityLabel="Tin nhắn cho stylist" value={text} onChangeText={setText} onSubmitEditing={send} returnKeyType="send" placeholder="Nhập câu hỏi của bạn…" placeholderTextColor={colors.mocha} style={styles.input} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Gửi tin nhắn" disabled={!text.trim()} onPress={send} style={[styles.sendButton, !text.trim() && styles.disabled]}><Send size={19} color={colors.ivory} strokeWidth={1.8} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Chọn ảnh từ thư viện" disabled={busy || sendingImage || voice.state === "recording"} onPress={() => void handleAttach("library")} style={[styles.attachButton, (busy || sendingImage || voice.state === "recording") && styles.disabled]}>
+            <ImagePlus size={20} color={colors.charcoal} strokeWidth={1.7} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Chụp ảnh" disabled={busy || sendingImage || voice.state === "recording"} onPress={() => void handleAttach("camera")} style={[styles.attachButton, (busy || sendingImage || voice.state === "recording") && styles.disabled]}>
+            <Camera size={20} color={colors.charcoal} strokeWidth={1.7} />
+          </Pressable>
+          <TextInput accessibilityLabel="Tin nhắn cho stylist" value={text} onChangeText={setText} onSubmitEditing={send} returnKeyType="send" placeholder={pendingImage ? "Thêm mô tả cho ảnh (tùy chọn)…" : "Nhập câu hỏi của bạn…"} placeholderTextColor={colors.mocha} editable={!sendingImage} style={styles.input} />
+          <Pressable accessibilityRole="button" accessibilityLabel={sendingImage ? "Đang tải ảnh" : "Gửi tin nhắn"} disabled={sendDisabled} onPress={send} style={[styles.sendButton, sendDisabled && styles.disabled]}>
+            {sendingImage ? <ActivityIndicator size="small" color={colors.ivory} /> : <Send size={19} color={colors.ivory} strokeWidth={1.8} />}
+          </Pressable>
         </View>
         <View style={styles.actionRow}>
           {voice.state === "recording" ? (
@@ -145,7 +386,7 @@ const styles = StyleSheet.create({
   suggestions: { width: "100%", gap: spacing.sm, marginTop: spacing.md },
   suggestion: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.md },
   suggestionText: { color: colors.textPrimary, fontFamily: fontFamilies.sansMedium, fontSize: 13 },
-  message: { maxWidth: "86%", padding: spacing.md, borderRadius: radii.lg, gap: 5 },
+  message: { maxWidth: "92%", padding: spacing.md, borderRadius: radii.lg, gap: 5 },
   userMessage: { alignSelf: "flex-end", backgroundColor: colors.charcoal, borderBottomRightRadius: radii.sm },
   assistantMessage: { alignSelf: "flex-start", backgroundColor: colors.surface, borderBottomLeftRadius: radii.sm },
   productList: { gap: spacing.xs, marginTop: spacing.sm },
@@ -156,6 +397,43 @@ const styles = StyleSheet.create({
   productPrice: { color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 12 },
   productMeta: { color: colors.textSecondary, fontFamily: fontFamilies.sansRegular, fontSize: 10 },
   productLink: { minHeight: 44, textAlignVertical: "center", paddingHorizontal: spacing.xs, color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 11 },
+  editorialCard: { width: "100%", marginTop: spacing.sm, padding: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: radii.sm, backgroundColor: colors.ivory, gap: 4 },
+  cardLabelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  cardLabel: { color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 10, letterSpacing: 1.6, textTransform: "uppercase" },
+  cardTitle: { color: colors.charcoal, fontFamily: fontFamilies.displayBold, fontSize: 19, lineHeight: 25, fontStyle: "italic" },
+  cardReason: { color: colors.mocha, fontFamily: fontFamilies.sansRegular, fontSize: 13, lineHeight: 19 },
+  outfitList: { marginTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  outfitRow: { flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
+  outfitThumb: { width: 64, height: 80, borderRadius: radii.sm, overflow: "hidden", backgroundColor: colors.cream },
+  outfitImage: { width: "100%", height: "100%" },
+  outfitInfo: { flex: 1, gap: 4 },
+  outfitHeader: { flexDirection: "row", alignItems: "flex-start", gap: spacing.sm },
+  outfitName: { color: colors.charcoal, fontFamily: fontFamilies.sansMedium, fontSize: 13, lineHeight: 18 },
+  outfitPrice: { color: colors.charcoal, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
+  outfitColorRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  colorDot: { width: 10, height: 10, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border },
+  outfitMeta: { color: colors.mocha, fontFamily: fontFamilies.sansRegular, fontSize: 11 },
+  sizeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
+  sizePill: { minHeight: 36, minWidth: 36, paddingHorizontal: spacing.sm, borderRadius: radii.pill, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
+  sizePillSelected: { backgroundColor: colors.charcoal, borderColor: colors.charcoal },
+  sizePillUnavailable: { opacity: 0.45 },
+  sizePillText: { color: colors.charcoal, fontFamily: fontFamilies.sansSemiBold, fontSize: 11 },
+  sizePillTextSelected: { color: colors.ivory },
+  sizePillTextUnavailable: { textDecorationLine: "line-through" },
+  cardDivider: { height: 1, backgroundColor: colors.border, marginTop: 4 },
+  totalRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: spacing.sm },
+  totalLabel: { color: colors.mocha, fontFamily: fontFamilies.sansSemiBold, fontSize: 10, letterSpacing: 1.4, textTransform: "uppercase" },
+  totalValue: { color: colors.charcoal, fontFamily: fontFamilies.sansSemiBold, fontSize: 16 },
+  stockWarning: { color: colors.error, fontFamily: fontFamilies.sansRegular, fontSize: 12, lineHeight: 17 },
+  compareList: { marginTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  compareRow: { paddingVertical: spacing.sm, gap: 6, borderBottomWidth: 1, borderBottomColor: colors.border },
+  compareHeader: { flexDirection: "row", gap: spacing.sm },
+  compareImage: { width: 48, height: 64, borderRadius: radii.sm, backgroundColor: colors.cream },
+  comparePrice: { color: colors.charcoal, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
+  compareMetaRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
+  compareHighlight: { color: colors.mocha, fontFamily: fontFamilies.sansRegular, fontSize: 12, lineHeight: 18 },
+  compareLink: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
+  compareLinkText: { color: colors.charcoal, fontFamily: fontFamilies.sansSemiBold, fontSize: 12, textDecorationLine: "underline" },
   actionBanner: { padding: spacing.sm, gap: spacing.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md },
   feedbackError: { borderColor: colors.error },
   actionText: { color: colors.charcoal, fontFamily: fontFamilies.sansMedium, fontSize: 12 },
@@ -174,7 +452,13 @@ const styles = StyleSheet.create({
   retry: { minHeight: 44, paddingHorizontal: spacing.lg, justifyContent: "center", backgroundColor: colors.charcoal, borderRadius: radii.pill },
   retryText: { color: colors.ivory, fontFamily: fontFamilies.sansSemiBold, fontSize: 13 },
   controls: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.md, borderTopWidth: 1, borderColor: colors.border, gap: spacing.sm, backgroundColor: colors.background },
-  inputRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  imageChip: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.xs, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, backgroundColor: colors.surface },
+  imagePreview: { width: 44, height: 44, borderRadius: radii.sm, backgroundColor: colors.greige },
+  imageName: { color: colors.charcoal, fontFamily: fontFamilies.sansMedium, fontSize: 12 },
+  imageMeta: { color: colors.mocha, fontFamily: fontFamilies.sansRegular, fontSize: 10 },
+  imageRemove: { width: 40, height: 40, borderRadius: radii.pill, alignItems: "center", justifyContent: "center", backgroundColor: colors.ivory },
+  inputRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  attachButton: { width: 40, height: 44, borderRadius: radii.pill, alignItems: "center", justifyContent: "center", backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   input: { flex: 1, minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: radii.pill, paddingHorizontal: spacing.md, color: colors.textPrimary, fontFamily: fontFamilies.sansRegular, fontSize: 14, backgroundColor: colors.surface },
   sendButton: { width: 46, height: 46, borderRadius: radii.pill, backgroundColor: colors.charcoal, alignItems: "center", justifyContent: "center" },
   disabled: { opacity: 0.45 },
