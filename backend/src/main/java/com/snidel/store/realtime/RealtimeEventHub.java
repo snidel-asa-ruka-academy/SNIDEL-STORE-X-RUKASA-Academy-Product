@@ -21,12 +21,15 @@ public class RealtimeEventHub {
     private static final long ADMIN_TIMEOUT_MS = 900_000L;
 
     private final ConcurrentHashMap<String, CopyOnWriteArrayList<SseEmitter>> orderEmitters = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> orderLocks = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<SseEmitter> adminEmitters = new CopyOnWriteArrayList<>();
+    private final Object adminLock = new Object();
 
     public SseEmitter subscribeOrder(String orderCode) {
-        CopyOnWriteArrayList<SseEmitter> list =
-                orderEmitters.computeIfAbsent(orderCode, ignored -> new CopyOnWriteArrayList<>());
-        synchronized (list) {
+        Object lock = orderLocks.computeIfAbsent(orderCode, ignored -> new Object());
+        synchronized (lock) {
+            CopyOnWriteArrayList<SseEmitter> list =
+                    orderEmitters.computeIfAbsent(orderCode, ignored -> new CopyOnWriteArrayList<>());
             if (list.size() >= MAX_ORDER_EMITTERS_PER_ORDER) {
                 throw new TooManyRequestsException(30, "Quá nhiều kết nối realtime cho đơn hàng này.");
             }
@@ -39,7 +42,7 @@ public class RealtimeEventHub {
     }
 
     public SseEmitter subscribeAdmin() {
-        synchronized (adminEmitters) {
+        synchronized (adminLock) {
             if (adminEmitters.size() >= MAX_ADMIN_EMITTERS) {
                 throw new TooManyRequestsException(30, "Quá nhiều kết nối realtime cho quản trị viên.");
             }
