@@ -9,6 +9,7 @@ import type {
   PlaceGuestOrderRequest,
   PlaceOrderRequest,
   PlaceOrderResponse,
+  UpdateShippingAddressRequest,
 } from "@/types/api";
 import type { PageResponse } from "@/types/pagination";
 
@@ -47,6 +48,12 @@ export const orderApi = {
     apiClient.post<Order>(
       `/api/v1/orders/${encodeURIComponent(orderCode)}/cancel`,
       body ?? {},
+    ),
+
+  updateShippingAddress: (orderCode: string, payload: UpdateShippingAddressRequest) =>
+    apiClient.patch<Order>(
+      `/api/v1/orders/${encodeURIComponent(orderCode)}/shipping-address`,
+      payload,
     ),
 
   retryPayment: (orderCode: string) =>

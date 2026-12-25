@@ -1,7 +1,7 @@
 import { apiClient } from "@/lib/apiClient";
 import type { CreateLookbookRequest, LookbookResponse } from "./types";
 
-const DEFAULT_SHARE_BASE_URL = "https://snidel-asa-ruka.vercel.app";
+const DEFAULT_SHARE_BASE_URL = "https://snidel-store-web.vercel.app";
 
 export function fetchMyLookbooks(): Promise<LookbookResponse[]> {
   return apiClient.get<LookbookResponse[]>("/api/v1/lookbooks/me");

@@ -6,6 +6,7 @@ import type {
   OrderStatus,
   PlaceGuestOrderRequest,
   PlaceOrderRequest,
+  UpdateShippingAddressRequest,
 } from "@/types/api";
 import { orderApi } from "./orderApi";
 
@@ -99,5 +100,22 @@ export function useRetryPaymentMutation() {
 export function useGuestLookupMutation() {
   return useMutation({
     mutationFn: (body: GuestOrderLookupRequest) => orderApi.lookupGuestOrder(body),
+  });
+}
+
+export function useUpdateShippingAddressMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      orderCode,
+      payload,
+    }: {
+      orderCode: string;
+      payload: UpdateShippingAddressRequest;
+    }) => orderApi.updateShippingAddress(orderCode, payload),
+    onSuccess: (updatedOrder) => {
+      qc.setQueryData(ORDER_QUERY_KEYS.detail(updatedOrder.orderCode), updatedOrder);
+      void qc.invalidateQueries({ queryKey: ["orders", "list"] });
+    },
   });
 }

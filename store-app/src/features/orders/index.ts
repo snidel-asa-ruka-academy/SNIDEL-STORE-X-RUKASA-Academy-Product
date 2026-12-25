@@ -16,4 +16,5 @@ export {
   usePlaceGuestOrderMutation,
   usePlaceOrderMutation,
   useRetryPaymentMutation,
+  useUpdateShippingAddressMutation,
 } from "./useOrderQueries";

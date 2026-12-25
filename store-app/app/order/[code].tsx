@@ -25,6 +25,7 @@ import {
   useCheckoutSessionStore,
   useOrderDetailQuery,
   useRetryPaymentMutation,
+  useUpdateShippingAddressMutation,
 } from "@/features/orders";
 import { formatDateTimeVN, formatVnd } from "@/lib/format";
 import { isApiError } from "@/types/problemDetail";
@@ -43,10 +44,20 @@ export default function OrderDetailReceiptScreen() {
   const orderQuery = useOrderDetailQuery(code, Boolean(profile));
   const cancelMutation = useCancelOrderMutation();
   const retryMutation = useRetryPaymentMutation();
+  const updateShippingMutation = useUpdateShippingAddressMutation();
 
   const [copied, setCopied] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // Shipping address update form
+  const [showShippingForm, setShowShippingForm] = useState(false);
+  const [newRecipientName, setNewRecipientName] = useState("");
+  const [newRecipientPhone, setNewRecipientPhone] = useState("");
+  const [newShippingAddress, setNewShippingAddress] = useState("");
+  const [newNote, setNewNote] = useState("");
+  const [shippingFormError, setShippingFormError] = useState<string | null>(null);
+  const [shippingSuccess, setShippingSuccess] = useState(false);
 
   const guestFallbackOrder =
     !profile && code
@@ -122,6 +133,12 @@ export default function OrderDetailReceiptScreen() {
     order.paymentStatus === "UNPAID" &&
     order.status === "PENDING" &&
     notExpired;
+  const canUpdateShippingAddress =
+    Boolean(profile) &&
+    (order.status === "PENDING" || order.status === "CONFIRMED") &&
+    !(order.shipments?.some(
+      (s) => s.status === "IN_TRANSIT" || s.status === "DELIVERED",
+    ) ?? false);
 
   const handleCopyCode = async () => {
     try {
@@ -159,6 +176,36 @@ export default function OrderDetailReceiptScreen() {
         isApiError(error)
           ? error.detail
           : "Không thể tạo lại phiên thanh toán SePay.",
+      );
+    }
+  };
+
+  const handleUpdateShippingAddress = async () => {
+    if (!newRecipientName.trim() || newRecipientPhone.trim().length < 8 || newShippingAddress.trim().length < 5) {
+      setShippingFormError("Vui lòng nhập đầy đủ thông tin hợp lệ.");
+      return;
+    }
+    setShippingFormError(null);
+    setShippingSuccess(false);
+    try {
+      await updateShippingMutation.mutateAsync({
+        orderCode: order.orderCode,
+        payload: {
+          recipientName: newRecipientName.trim(),
+          recipientPhone: newRecipientPhone.trim(),
+          shippingAddress: newShippingAddress.trim(),
+          note: newNote.trim() || undefined,
+        },
+      });
+      setShippingSuccess(true);
+      setShowShippingForm(false);
+      setNewRecipientName("");
+      setNewRecipientPhone("");
+      setNewShippingAddress("");
+      setNewNote("");
+    } catch (error) {
+      setShippingFormError(
+        isApiError(error) ? error.detail : "Không thể cập nhật địa chỉ nhận hàng.",
       );
     }
   };
@@ -212,6 +259,81 @@ export default function OrderDetailReceiptScreen() {
           <Text className="font-sans text-xs leading-5 text-mocha">
             {order.shippingAddress}
           </Text>
+          {canUpdateShippingAddress && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Đổi địa chỉ nhận hàng"
+              onPress={() => {
+                if (!showShippingForm) {
+                  setNewRecipientName(order.recipientName);
+                  setNewRecipientPhone(order.recipientPhone);
+                  setNewShippingAddress(order.shippingAddress);
+                  setNewNote(order.note ?? "");
+                  setShippingFormError(null);
+                  setShippingSuccess(false);
+                }
+                setShowShippingForm(!showShippingForm);
+              }}
+              style={{ marginTop: 8 }}
+            >
+              <Text className="font-sans text-xs text-accent underline">
+                {showShippingForm ? "▼ Ẩn form" : "✎ Đổi địa chỉ nhận hàng"}
+              </Text>
+            </Pressable>
+          )}
+          {showShippingForm && (
+            <View
+              style={{
+                marginTop: 12,
+                backgroundColor: colors.cream,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: colors.border,
+                padding: 12,
+                gap: 10,
+              }}
+            >
+              <LabeledInput
+                label="Tên người nhận"
+                value={newRecipientName}
+                onChangeText={setNewRecipientName}
+                placeholder="Họ và tên"
+              />
+              <LabeledInput
+                label="Số điện thoại"
+                value={newRecipientPhone}
+                onChangeText={setNewRecipientPhone}
+                keyboardType="phone-pad"
+                placeholder="0901234567"
+              />
+              <LabeledInput
+                label="Địa chỉ nhận hàng"
+                value={newShippingAddress}
+                onChangeText={setNewShippingAddress}
+                placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP"
+              />
+              <LabeledInput
+                label="Ghi chú (tùy chọn)"
+                value={newNote}
+                onChangeText={setNewNote}
+                placeholder="Giao giờ hành chính, gọi trước khi giao..."
+              />
+              {shippingFormError ? (
+                <Text className="font-sans text-xs text-danger">{shippingFormError}</Text>
+              ) : null}
+              {shippingSuccess ? (
+                <Text className="font-sans text-xs text-success">
+                  ✓ Cập nhật địa chỉ thành công!
+                </Text>
+              ) : null}
+              <Button
+                label={updateShippingMutation.isPending ? "Đang lưu..." : "Lưu địa chỉ mới"}
+                fullWidth
+                loading={updateShippingMutation.isPending}
+                onPress={() => void handleUpdateShippingAddress()}
+              />
+            </View>
+          )}
           {order.note ? (
             <Text className="font-sans text-xs text-mocha">Ghi chú: {order.note}</Text>
           ) : null}

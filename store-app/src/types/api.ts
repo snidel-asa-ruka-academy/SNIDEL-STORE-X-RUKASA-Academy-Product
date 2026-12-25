@@ -296,6 +296,13 @@ export interface CancelOrderRequest {
   reason?: string | null;
 }
 
+export interface UpdateShippingAddressRequest {
+  recipientName: string;
+  recipientPhone: string;
+  shippingAddress: string;
+  note?: string | null;
+}
+
 export interface GuestOrderLookupRequest {
   orderCode: string;
   contact: string;
