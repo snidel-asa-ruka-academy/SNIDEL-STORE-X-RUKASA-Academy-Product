@@ -13,4 +13,8 @@ public interface GiftOrderRepository extends JpaRepository<GiftOrder, Long> {
     boolean existsByGiftToken(String giftToken);
 
     List<GiftOrder> findBySenderUserIdOrderByCreatedAtDescIdDesc(Long senderUserId);
+
+    List<GiftOrder> findTop100ByOrderByCreatedAtDescIdDesc();
+
+    List<GiftOrder> findTop100ByStatusOrderByCreatedAtDescIdDesc(String status);
 }

@@ -1,5 +1,6 @@
 package com.snidel.store.catalog.api;
 
+import com.snidel.store.catalog.domain.StockMovementReason;
 import com.snidel.store.catalog.dto.request.AddProductImageRequest;
 import com.snidel.store.catalog.dto.request.UpdateProductImageRequest;
 import com.snidel.store.catalog.dto.request.UpsertCategoryRequest;
@@ -28,6 +29,26 @@ public interface CatalogApi {
     void decreaseStockOrThrow(Long variantId, int quantity);
 
     void increaseStock(Long variantId, int quantity);
+
+    void decreaseStockOrThrow(
+            Long variantId,
+            int quantity,
+            StockMovementReason reason,
+            String referenceCode,
+            String actorType,
+            Long actorUserId,
+            String note
+    );
+
+    void increaseStock(
+            Long variantId,
+            int quantity,
+            StockMovementReason reason,
+            String referenceCode,
+            String actorType,
+            Long actorUserId,
+            String note
+    );
 
     List<CategoryResponse> listAdminCategories();
 

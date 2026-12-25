@@ -1,5 +1,6 @@
 package com.snidel.store.order.service;
 
+import com.snidel.store.catalog.domain.StockMovementReason;
 import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
 import com.snidel.store.order.domain.ActorType;
@@ -65,7 +66,8 @@ public class OrderLifecycleService {
         order.setCancelledBy(ActorType.CUSTOMER);
         orderRepository.save(order);
 
-        orderSupport.restockOrderItems(order.getId());
+        orderSupport.restockOrderItems(
+                order.getId(), StockMovementReason.ORDER_CANCELLED, order.getOrderCode(), "CUSTOMER", user.id(), order.getCancelReason());
         paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.CANCELLED);
         orderSupport.recordHistory(order.getId(), previous, OrderStatus.CANCELLED, ActorType.CUSTOMER, user.id(), order.getCancelReason());
 
@@ -95,7 +97,8 @@ public class OrderLifecycleService {
         order.setCancelledBy(ActorType.CUSTOMER);
         orderRepository.save(order);
 
-        orderSupport.restockOrderItems(order.getId());
+        orderSupport.restockOrderItems(
+                order.getId(), StockMovementReason.ORDER_CANCELLED, order.getOrderCode(), "CUSTOMER", null, order.getCancelReason());
         paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.CANCELLED);
         orderSupport.recordHistory(order.getId(), previous, OrderStatus.CANCELLED, ActorType.CUSTOMER, null, order.getCancelReason());
 
@@ -228,7 +231,8 @@ public class OrderLifecycleService {
         order.setCancelledBy(ActorType.SYSTEM);
         orderRepository.save(order);
 
-        orderSupport.restockOrderItems(order.getId());
+        orderSupport.restockOrderItems(
+                order.getId(), StockMovementReason.ORDER_CANCELLED, order.getOrderCode(), "SYSTEM", null, reason);
         paymentApi.markOrderPaymentsTerminal(order.getId(), PaymentTransactionStatus.EXPIRED);
         orderSupport.recordHistory(order.getId(), previous, OrderStatus.CANCELLED, ActorType.SYSTEM, null, reason);
 
@@ -279,7 +283,16 @@ public class OrderLifecycleService {
         orderRepository.save(order);
 
         if (stateMachine.shouldRestockOnTransition(target, request.restock())) {
-            orderSupport.restockOrderItems(order.getId());
+            orderSupport.restockOrderItems(
+                    order.getId(),
+                    target == OrderStatus.DELIVERY_FAILED
+                            ? StockMovementReason.ORDER_RETURNED
+                            : StockMovementReason.ORDER_CANCELLED,
+                    order.getOrderCode(),
+                    actorType.name(),
+                    actor.id(),
+                    reason
+            );
         }
 
         orderSupport.recordHistory(order.getId(), previous, target, actorType, actor.id(), reason);

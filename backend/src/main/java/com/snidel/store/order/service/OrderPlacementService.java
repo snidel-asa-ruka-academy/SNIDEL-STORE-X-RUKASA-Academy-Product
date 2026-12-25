@@ -7,8 +7,10 @@ import com.snidel.store.catalog.api.VariantSnapshot;
 import com.snidel.store.identity.api.AddressSnapshot;
 import com.snidel.store.identity.api.AuthenticatedUser;
 import com.snidel.store.identity.api.IdentityApi;
+import com.snidel.store.catalog.domain.StockMovementReason;
 import com.snidel.store.order.domain.ActorType;
 import com.snidel.store.order.domain.OrderStatus;
+import com.snidel.store.order.domain.ShippingMethod;
 import com.snidel.store.order.dto.request.GuestOrderItemInput;
 import com.snidel.store.order.dto.request.PlaceGuestOrderRequest;
 import com.snidel.store.order.dto.request.PlaceOrderRequest;
@@ -55,8 +57,6 @@ import static com.snidel.store.shared.util.Texts.normalizeBlankToNull;
 @Service
 public class OrderPlacementService {
 
-    private static final BigDecimal FREE_SHIPPING_THRESHOLD = new BigDecimal("2000000");
-    private static final BigDecimal STANDARD_SHIPPING_FEE = new BigDecimal("30000");
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final char[] ORDER_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ".toCharArray();
     private static final int ORDER_CODE_SUFFIX_LENGTH = 8;
@@ -73,6 +73,7 @@ public class OrderPlacementService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final VoucherApi voucherApi;
+    private final ShippingFeeCalculator shippingFeeCalculator;
 
     @Autowired
     public OrderPlacementService(
@@ -87,7 +88,8 @@ public class OrderPlacementService {
             ApplicationEventPublisher eventPublisher,
             TransactionTemplate transactionTemplate,
             Clock clock,
-            VoucherApi voucherApi
+            VoucherApi voucherApi,
+            ShippingFeeCalculator shippingFeeCalculator
     ) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
@@ -101,6 +103,7 @@ public class OrderPlacementService {
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
         this.voucherApi = voucherApi;
+        this.shippingFeeCalculator = shippingFeeCalculator;
     }
 
     /**
@@ -120,7 +123,8 @@ public class OrderPlacementService {
             Clock clock
     ) {
         this(orderRepository, orderItemRepository, orderSupport, identityApi, catalogApi, cartApi,
-                paymentApi, sePayProperties, eventPublisher, transactionTemplate, clock, null);
+                paymentApi, sePayProperties, eventPublisher, transactionTemplate, clock, null,
+                new ShippingFeeCalculator());
     }
 
     public PlaceOrderResponse placeOrder(String firebaseUid, PlaceOrderRequest request, String idempotencyKey) {
@@ -159,6 +163,7 @@ public class OrderPlacementService {
         }
 
         ShippingInfo shipping = resolveShippingInfo(user.id(), request);
+        ShippingMethod shippingMethod = ShippingMethod.fromNullable(request.shippingMethod());
         List<LineInput> lines = cartItems.stream()
                 .map(ci -> new LineInput(ci.variantId(), ci.quantity()))
                 .toList();
@@ -173,7 +178,8 @@ public class OrderPlacementService {
                 normalizeBlankToNull(request.note()),
                 normalizeBlankToNull(request.voucherCode()),
                 normalizedIdem,
-                lines
+                lines,
+                shippingMethod
         );
 
         cartApi.clearCartByUserId(user.id());
@@ -222,7 +228,8 @@ public class OrderPlacementService {
         ShippingInfo shipping = new ShippingInfo(
                 request.recipientName().trim(),
                 request.recipientPhone().trim(),
-                request.shippingAddress().trim()
+                request.shippingAddress().trim(),
+                normalizeBlankToNull(request.shippingProvince())
         );
 
         return createOrderInternal(
@@ -235,7 +242,8 @@ public class OrderPlacementService {
                 normalizeBlankToNull(request.note()),
                 normalizeBlankToNull(request.voucherCode()),
                 normalizedIdem,
-                lines
+                lines,
+                ShippingMethod.fromNullable(request.shippingMethod())
         );
     }
 
@@ -280,12 +288,16 @@ public class OrderPlacementService {
             String note,
             String voucherCode,
             String idempotencyKey,
-            List<LineInput> rawLines
+            List<LineInput> rawLines,
+            ShippingMethod shippingMethod
     ) {
         // Sắp xếp theo variantId ASC để tránh deadlock khi trừ kho đồng thời
         List<LineInput> sortedLines = rawLines.stream()
                 .sorted(Comparator.comparing(LineInput::variantId))
                 .toList();
+        // Sinh mã đơn trước vòng lặp trừ kho để ghi vào sổ kho (stock_movements.reference_code).
+        String orderCode = generateUniqueOrderCode();
+        String zoneProvince = shipping.province() != null ? shipping.province() : shipping.shippingAddress();
 
         List<Long> variantIds = sortedLines.stream().map(LineInput::variantId).toList();
         Map<Long, VariantSnapshot> snapshots = catalogApi.findVariantSnapshots(variantIds);
@@ -301,17 +313,23 @@ public class OrderPlacementService {
             if (!snap.active()) {
                 throw new ConflictException("VARIANT_UNAVAILABLE", "Sản phẩm " + snap.productName() + " hiện không còn kinh doanh.");
             }
-            // Trừ tồn kho nguyên tử (atomic UPDATE stock = stock - qty WHERE stock >= qty)
-            catalogApi.decreaseStockOrThrow(line.variantId(), line.quantity());
+            // Trừ tồn kho nguyên tử (atomic UPDATE stock = stock - qty WHERE stock >= qty), ghi vào sổ kho
+            catalogApi.decreaseStockOrThrow(
+                    line.variantId(),
+                    line.quantity(),
+                    StockMovementReason.ORDER_PLACED,
+                    orderCode,
+                    userId != null ? "CUSTOMER" : "GUEST",
+                    userId,
+                    null
+            );
 
             BigDecimal lineTotal = snap.unitPrice().multiply(BigDecimal.valueOf(line.quantity()));
             subtotal = subtotal.add(lineTotal);
             preparedLines.add(new PreparedLine(snap, line.quantity(), lineTotal));
         }
 
-        BigDecimal shippingFee = subtotal.compareTo(FREE_SHIPPING_THRESHOLD) >= 0
-                ? BigDecimal.ZERO
-                : STANDARD_SHIPPING_FEE;
+        BigDecimal shippingFee = shippingFeeCalculator.calculateShippingFee(subtotal, zoneProvince, shippingMethod);
         BigDecimal discountAmount = BigDecimal.ZERO;
         BigDecimal effectiveShippingFee = shippingFee;
         String appliedVoucherCode = null;
@@ -334,7 +352,6 @@ public class OrderPlacementService {
                 ? Instant.now(clock).plus(sePayProperties.checkoutTtlMinutes(), ChronoUnit.MINUTES)
                 : null;
 
-        String orderCode = generateUniqueOrderCode();
         Order order = Order.builder()
                 .orderCode(orderCode)
                 .userId(userId)
@@ -403,7 +420,8 @@ public class OrderPlacementService {
         if (request.addressId() != null) {
             AddressSnapshot addr = identityApi.findAddressSnapshot(userId, request.addressId())
                     .orElseThrow(() -> new NotFoundException("ADDRESS_NOT_FOUND", "Không tìm thấy địa chỉ giao hàng đã chọn."));
-            return new ShippingInfo(addr.recipientName(), addr.phone(), addr.formattedAddress());
+            return new ShippingInfo(addr.recipientName(), addr.phone(), addr.formattedAddress(),
+                    normalizeBlankToNull(request.shippingProvince()));
         }
         String name = normalizeBlankToNull(request.recipientName());
         String phone = normalizeBlankToNull(request.recipientPhone());
@@ -415,7 +433,8 @@ public class OrderPlacementService {
                     "addressId"
             );
         }
-        return new ShippingInfo(name, phone, address);
+        return new ShippingInfo(name, phone, address,
+                normalizeBlankToNull(request.shippingProvince()));
     }
 
     private String generateUniqueOrderCode() {
@@ -444,6 +463,6 @@ public class OrderPlacementService {
     private record PreparedLine(VariantSnapshot snapshot, int quantity, BigDecimal lineTotal) {
     }
 
-    private record ShippingInfo(String recipientName, String recipientPhone, String shippingAddress) {
+    private record ShippingInfo(String recipientName, String recipientPhone, String shippingAddress, String province) {
     }
 }

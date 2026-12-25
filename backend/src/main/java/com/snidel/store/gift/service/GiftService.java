@@ -9,6 +9,7 @@ import com.snidel.store.catalog.repository.ProductRepository;
 import com.snidel.store.catalog.repository.ProductVariantRepository;
 import com.snidel.store.gift.dto.request.ClaimGiftRequest;
 import com.snidel.store.gift.dto.request.CreateGiftRequest;
+import com.snidel.store.gift.dto.response.AdminGiftSummaryResponse;
 import com.snidel.store.gift.dto.response.GiftCardResponse;
 import com.snidel.store.gift.dto.response.GiftCreatedResponse;
 import com.snidel.store.gift.dto.response.GiftVariantResponse;
@@ -24,8 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -139,6 +142,59 @@ public class GiftService {
                             product != null ? product.getName() : null,
                             order.getRecipientName(),
                             order.getCreatedAt()
+                    );
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminGiftSummaryResponse> listAdminGifts(String status) {
+        String statusFilter = blankToNull(status);
+        List<GiftOrder> orders = statusFilter == null
+                ? giftOrderRepository.findTop100ByOrderByCreatedAtDescIdDesc()
+                : giftOrderRepository.findTop100ByStatusOrderByCreatedAtDescIdDesc(statusFilter);
+        if (orders.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> productIds = orders.stream()
+                .map(GiftOrder::getProductId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, Product> productsById = productIds.isEmpty()
+                ? Map.of()
+                : productRepository.findByIdIn(productIds).stream()
+                        .collect(Collectors.toMap(Product::getId, Function.identity(), (a, b) -> a));
+
+        List<Long> variantIds = orders.stream()
+                .map(GiftOrder::getSelectedVariantId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, ProductVariant> variantsById = variantIds.isEmpty()
+                ? Map.of()
+                : productVariantRepository.findByIdIn(variantIds).stream()
+                        .collect(Collectors.toMap(ProductVariant::getId, Function.identity(), (a, b) -> a));
+
+        return orders.stream()
+                .map(order -> {
+                    Product product = productsById.get(order.getProductId());
+                    ProductVariant variant = order.getSelectedVariantId() == null
+                            ? null
+                            : variantsById.get(order.getSelectedVariantId());
+                    return new AdminGiftSummaryResponse(
+                            order.getId(),
+                            order.getGiftToken(),
+                            order.getStatus(),
+                            order.getSenderName(),
+                            product != null ? product.getSlug() : null,
+                            product != null ? product.getName() : null,
+                            order.getRecipientName(),
+                            variant != null ? variant.getColorName() : null,
+                            variant != null ? variant.getSize() : null,
+                            order.getCreatedAt(),
+                            order.getClaimedAt()
                     );
                 })
                 .toList();

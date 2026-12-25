@@ -23,7 +23,7 @@ import java.util.Map;
 @Component
 public class GeminiTryOnClient {
 
-    static final String DEFAULT_MODEL = "gemini-2.5-flash-image";
+    static final String DEFAULT_MODEL = "gemini-nano-banana-2.1";
     static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     static final Duration READ_TIMEOUT = Duration.ofSeconds(25);
 
@@ -90,7 +90,8 @@ public class GeminiTryOnClient {
         } catch (ServiceUnavailableException ex) {
             throw ex;
         } catch (RestClientResponseException ex) {
-            log.warn("Gemini try-on failed with status {}", ex.getStatusCode());
+            log.warn("Gemini try-on failed with status {} body: {}",
+                    ex.getStatusCode(), snippet(ex.getResponseBodyAsString(), 300));
             throw new ServiceUnavailableException("TRYON_GENERATION_FAILED",
                     "Không thể tạo ảnh thử đồ lúc này. Vui lòng thử lại sau.");
         } catch (RuntimeException ex) {
@@ -224,6 +225,14 @@ public class GeminiTryOnClient {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String snippet(String body, int maxLength) {
+        if (body == null) {
+            return "";
+        }
+        String trimmed = body.trim();
+        return trimmed.length() <= maxLength ? trimmed : trimmed.substring(0, maxLength) + "...";
     }
 
     private static ServiceUnavailableException generationFailed() {

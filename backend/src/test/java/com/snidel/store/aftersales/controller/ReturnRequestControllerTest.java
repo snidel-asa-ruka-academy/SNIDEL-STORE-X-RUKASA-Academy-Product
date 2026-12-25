@@ -5,17 +5,23 @@ import com.snidel.store.aftersales.domain.ReturnRequestType;
 import com.snidel.store.aftersales.dto.request.CreateReturnRequest;
 import com.snidel.store.aftersales.dto.request.UpdateReturnStatusRequest;
 import com.snidel.store.aftersales.dto.response.ReturnRequestResponse;
+import com.snidel.store.aftersales.service.ReturnEvidenceRateLimiter;
 import com.snidel.store.aftersales.service.ReturnRequestService;
+import com.snidel.store.media.CloudinaryMediaService;
+import com.snidel.store.media.MediaUploadResponse;
 import com.snidel.store.order.service.GuestOrderRateLimiter;
 import com.snidel.store.shared.config.SecurityConfig;
 import com.snidel.store.shared.exception.BadRequestException;
 import com.snidel.store.shared.exception.GlobalExceptionHandler;
 import com.snidel.store.shared.exception.NotFoundException;
+import com.snidel.store.shared.exception.ServiceUnavailableException;
+import com.snidel.store.shared.exception.TooManyRequestsException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.TestPropertySource;
@@ -28,13 +34,16 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -59,7 +68,17 @@ class ReturnRequestControllerTest {
     private GuestOrderRateLimiter rateLimiter;
 
     @MockitoBean
+    private ReturnEvidenceRateLimiter returnEvidenceRateLimiter;
+
+    @MockitoBean
+    private CloudinaryMediaService cloudinaryMediaService;
+
+    @MockitoBean
     private JwtDecoder jwtDecoder;
+
+    private static final byte[] JPEG_BYTES = new byte[]{
+            (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    };
 
     private static ReturnRequestResponse response(ReturnRequestStatus status) {
         return new ReturnRequestResponse(
@@ -281,6 +300,58 @@ class ReturnRequestControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(500))
                 .andExpect(jsonPath("$[0].orderCode").value("ORD-2026-0001"));
+    }
+
+    @Test
+    void uploadEvidence_withCustomerToken_returns200WithImageUrlAndPublicId() throws Exception {
+        when(cloudinaryMediaService.upload(any(byte[].class), eq("image/jpeg")))
+                .thenReturn(new MediaUploadResponse("https://cdn.example.com/evidence.jpg", "public-1"));
+
+        mockMvc.perform(multipart("/api/v1/returns/evidence/upload")
+                        .file(new MockMultipartFile("file", "evidence.jpg", "image/jpeg", JPEG_BYTES))
+                        .with(jwt().jwt(j -> j.subject("fire-uid-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imageUrl").value("https://cdn.example.com/evidence.jpg"))
+                .andExpect(jsonPath("$.publicId").value("public-1"));
+        verify(returnEvidenceRateLimiter).assertAllowed("user:fire-uid-1");
+    }
+
+    @Test
+    void uploadEvidence_cloudinaryNotConfigured_returns503() throws Exception {
+        when(cloudinaryMediaService.upload(any(byte[].class), eq("image/jpeg")))
+                .thenThrow(new ServiceUnavailableException(
+                        "MEDIA_UPLOAD_NOT_CONFIGURED", "Chưa cấu hình Cloudinary trên máy chủ."));
+
+        mockMvc.perform(multipart("/api/v1/returns/evidence/upload")
+                        .file(new MockMultipartFile("file", "evidence.jpg", "image/jpeg", JPEG_BYTES))
+                        .with(jwt().jwt(j -> j.subject("fire-uid-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("MEDIA_UPLOAD_NOT_CONFIGURED"));
+    }
+
+    @Test
+    void uploadEvidence_rateLimited_returns429WithRetryAfter() throws Exception {
+        doThrow(new TooManyRequestsException(30L, "Bạn đã tải lên quá nhiều ảnh bằng chứng."))
+                .when(returnEvidenceRateLimiter).assertAllowed(any());
+
+        mockMvc.perform(multipart("/api/v1/returns/evidence/upload")
+                        .file(new MockMultipartFile("file", "evidence.jpg", "image/jpeg", JPEG_BYTES))
+                        .with(jwt().jwt(j -> j.subject("fire-uid-1"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_CUSTOMER"))))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "30"))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+        verifyNoInteractions(cloudinaryMediaService);
+    }
+
+    @Test
+    void uploadEvidence_withoutToken_returns401() throws Exception {
+        mockMvc.perform(multipart("/api/v1/returns/evidence/upload")
+                        .file(new MockMultipartFile("file", "evidence.jpg", "image/jpeg", JPEG_BYTES)))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(cloudinaryMediaService, returnEvidenceRateLimiter);
     }
 
     @Test

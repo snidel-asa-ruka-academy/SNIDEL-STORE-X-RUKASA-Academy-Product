@@ -23,7 +23,13 @@ public record PlaceOrderRequest(
         String note,
 
         @Size(max = 50, message = "Mã giảm giá tối đa 50 ký tự.")
-        String voucherCode
+        String voucherCode,
+
+        @Size(max = 20, message = "Phương thức vận chuyển tối đa 20 ký tự.")
+        String shippingMethod,
+
+        @Size(max = 100, message = "Tỉnh/thành giao hàng tối đa 100 ký tự.")
+        String shippingProvince
 ) {
     public PlaceOrderRequest(
             Long addressId,
@@ -33,6 +39,18 @@ public record PlaceOrderRequest(
             PaymentMethod paymentMethod,
             String note
     ) {
-        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, null);
+        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, null, null, null);
+    }
+
+    public PlaceOrderRequest(
+            Long addressId,
+            String recipientName,
+            String recipientPhone,
+            String shippingAddress,
+            PaymentMethod paymentMethod,
+            String note,
+            String voucherCode
+    ) {
+        this(addressId, recipientName, recipientPhone, shippingAddress, paymentMethod, note, voucherCode, null, null);
     }
 }

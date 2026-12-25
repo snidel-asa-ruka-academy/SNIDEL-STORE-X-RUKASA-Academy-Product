@@ -34,6 +34,31 @@ public class StockMovementService {
         return stockMovementRepository.save(movement);
     }
 
+    @Transactional
+    public StockMovement recordMovement(
+            Long variantId,
+            int beforeStock,
+            int afterStock,
+            StockMovementReason reasonType,
+            String referenceCode,
+            String actorType,
+            Long actorUserId,
+            String note
+    ) {
+        StockMovement movement = StockMovement.builder()
+                .variantId(variantId)
+                .delta(afterStock - beforeStock)
+                .beforeStock(beforeStock)
+                .afterStock(afterStock)
+                .reasonType(reasonType)
+                .referenceCode(referenceCode)
+                .actorType(actorType)
+                .actorUserId(actorUserId)
+                .note(note)
+                .build();
+        return stockMovementRepository.save(movement);
+    }
+
     @Transactional(readOnly = true)
     public List<StockMovementResponse> listRecentByVariant(Long variantId) {
         if (!variantRepository.existsById(variantId)) {

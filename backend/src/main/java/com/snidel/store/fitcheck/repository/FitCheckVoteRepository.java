@@ -22,4 +22,12 @@ public interface FitCheckVoteRepository extends JpaRepository<FitCheckVote, Long
     List<Object[]> countGroupedByProductSlug(@Param("roomId") Long roomId);
 
     List<FitCheckVote> findByRoomIdOrderByCreatedAtDescIdDesc(Long roomId, Pageable pageable);
+
+    @Query("""
+            SELECT v.roomId, COUNT(v.id)
+            FROM FitCheckVote v
+            WHERE v.roomId IN :roomIds
+            GROUP BY v.roomId
+            """)
+    List<Object[]> countGroupedByRoomId(@Param("roomIds") Collection<Long> roomIds);
 }

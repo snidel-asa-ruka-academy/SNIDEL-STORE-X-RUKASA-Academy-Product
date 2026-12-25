@@ -27,6 +27,7 @@ import {
   useRetryPaymentMutation,
   useUpdateShippingAddressMutation,
 } from "@/features/orders";
+import { ReturnRequestSection } from "@/components/order/ReturnRequestSection";
 import { formatDateTimeVN, formatVnd } from "@/lib/format";
 import { isApiError } from "@/types/problemDetail";
 import { colors } from "@/theme";
@@ -482,6 +483,8 @@ export default function OrderDetailReceiptScreen() {
             onPress={() => void handleRetryPayment()}
           />
         ) : null}
+
+        <ReturnRequestSection order={order} />
 
         {canCancel ? (
           <View

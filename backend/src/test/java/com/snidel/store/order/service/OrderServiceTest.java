@@ -3,6 +3,7 @@ package com.snidel.store.order.service;
 import com.snidel.store.cart.api.CartApi;
 import com.snidel.store.cart.api.CartCheckoutItem;
 import com.snidel.store.catalog.api.CatalogApi;
+import com.snidel.store.catalog.domain.StockMovementReason;
 import com.snidel.store.catalog.api.VariantSnapshot;
 import com.snidel.store.identity.api.AddressSnapshot;
 import com.snidel.store.identity.api.AuthenticatedUser;
@@ -62,6 +63,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -168,8 +171,8 @@ class OrderServiceTest {
 
         // Verify deadlock-free ordering: variantId 10 deducted BEFORE variantId 20
         InOrder io = inOrder(catalogApi);
-        io.verify(catalogApi).decreaseStockOrThrow(10L, 1);
-        io.verify(catalogApi).decreaseStockOrThrow(20L, 1);
+        io.verify(catalogApi).decreaseStockOrThrow(eq(10L), eq(1), eq(StockMovementReason.ORDER_PLACED), startsWith("SO-"), eq("CUSTOMER"), eq(1L), isNull());
+        io.verify(catalogApi).decreaseStockOrThrow(eq(20L), eq(1), eq(StockMovementReason.ORDER_PLACED), startsWith("SO-"), eq("CUSTOMER"), eq(1L), isNull());
         verify(cartApi).clearCartByUserId(1L);
     }
 
@@ -257,7 +260,8 @@ class OrderServiceTest {
         OrderDetailResponse res = lifecycleService.cancelMyOrder("uid-1", "SO-2026-333333", new CancelOrderRequest("Đổi ý"));
 
         assertThat(res.status()).isEqualTo(OrderStatus.CANCELLED);
-        verify(catalogApi).increaseStock(7L, 1);
+        verify(catalogApi).increaseStock(eq(7L), eq(1), eq(StockMovementReason.ORDER_CANCELLED),
+                eq("SO-2026-333333"), eq("CUSTOMER"), eq(1L), eq("Đổi ý"));
         verify(paymentApi).markOrderPaymentsTerminal(3L, PaymentTransactionStatus.CANCELLED);
     }
 
@@ -487,7 +491,8 @@ class OrderServiceTest {
                 new GuestCancelOrderRequest("SO-2026-131313", "0909123456", "Đổi ý"));
 
         assertThat(res.status()).isEqualTo(OrderStatus.CANCELLED);
-        verify(catalogApi).increaseStock(9L, 1);
+        verify(catalogApi).increaseStock(eq(9L), eq(1), eq(StockMovementReason.ORDER_CANCELLED),
+                eq("SO-2026-131313"), eq("CUSTOMER"), isNull(), eq("Đổi ý"));
         verify(paymentApi).markOrderPaymentsTerminal(20L, PaymentTransactionStatus.CANCELLED);
         verify(historyRepository).save(org.mockito.ArgumentMatchers.argThat(h ->
                 h.getFromStatus() == OrderStatus.CONFIRMED

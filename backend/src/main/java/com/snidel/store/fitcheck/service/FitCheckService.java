@@ -10,6 +10,7 @@ import com.snidel.store.catalog.repository.ProductImageRepository;
 import com.snidel.store.catalog.repository.ProductRepository;
 import com.snidel.store.fitcheck.dto.request.CastFitCheckVoteRequest;
 import com.snidel.store.fitcheck.dto.request.CreateFitCheckRoomRequest;
+import com.snidel.store.fitcheck.dto.response.AdminFitCheckRoomResponse;
 import com.snidel.store.fitcheck.dto.response.FitCheckRoomResponse;
 import com.snidel.store.fitcheck.dto.response.FitCheckRoomResponse.FitCheckProductResponse;
 import com.snidel.store.fitcheck.dto.response.FitCheckRoomResponse.FitCheckVoteResponse;
@@ -32,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -97,6 +99,34 @@ public class FitCheckService {
                 .build());
 
         return buildRoomResponse(room);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminFitCheckRoomResponse> listAdminRooms() {
+        List<FitCheckRoom> rooms = roomRepository.findTop100ByOrderByCreatedAtDescIdDesc();
+        if (rooms.isEmpty()) {
+            return List.of();
+        }
+        List<Long> roomIds = rooms.stream()
+                .map(FitCheckRoom::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, Long> voteCountsByRoomId = new HashMap<>();
+        if (!roomIds.isEmpty()) {
+            for (Object[] row : voteRepository.countGroupedByRoomId(roomIds)) {
+                voteCountsByRoomId.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+            }
+        }
+        return rooms.stream()
+                .map(room -> new AdminFitCheckRoomResponse(
+                        room.getRoomCode(),
+                        room.getTitle(),
+                        room.getCreatorName(),
+                        fromJson(room.getProductSlugsJson()).size(),
+                        voteCountsByRoomId.getOrDefault(room.getId(), 0L),
+                        room.getCreatedAt()
+                ))
+                .toList();
     }
 
     private FitCheckRoomResponse buildRoomResponse(FitCheckRoom room) {

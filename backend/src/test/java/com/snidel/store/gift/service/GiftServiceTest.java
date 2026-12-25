@@ -9,6 +9,7 @@ import com.snidel.store.catalog.repository.ProductRepository;
 import com.snidel.store.catalog.repository.ProductVariantRepository;
 import com.snidel.store.gift.dto.request.ClaimGiftRequest;
 import com.snidel.store.gift.dto.request.CreateGiftRequest;
+import com.snidel.store.gift.dto.response.AdminGiftSummaryResponse;
 import com.snidel.store.gift.dto.response.GiftCardResponse;
 import com.snidel.store.gift.dto.response.GiftCreatedResponse;
 import com.snidel.store.gift.dto.response.GiftVariantResponse;
@@ -357,5 +358,55 @@ class GiftServiceTest {
 
         assertThat(result).isEmpty();
         verifyNoInteractions(productRepository);
+    }
+
+    @Test
+    void listAdminGifts_enrichesProductAndVariantInBatch() {
+        GiftOrder claimed = giftOrder(GiftService.STATUS_CLAIMED);
+        claimed.setSelectedVariantId(11L);
+        claimed.setClaimedAt(CLAIMED_AT);
+        GiftOrder pending = giftOrder(GiftService.STATUS_PENDING_CLAIM);
+        pending.setGiftToken("gift_pending");
+        pending.setId(101L);
+        when(giftOrderRepository.findTop100ByOrderByCreatedAtDescIdDesc())
+                .thenReturn(List.of(claimed, pending));
+        when(productRepository.findByIdIn(List.of(PRODUCT_ID))).thenReturn(List.of(product()));
+        when(productVariantRepository.findByIdIn(List.of(11L)))
+                .thenReturn(List.of(variant(11L, PRODUCT_ID, 5, CatalogStatus.ACTIVE)));
+
+        List<AdminGiftSummaryResponse> result = service.listAdminGifts(null);
+
+        assertThat(result).hasSize(2);
+        AdminGiftSummaryResponse first = result.get(0);
+        assertThat(first.id()).isEqualTo(100L);
+        assertThat(first.giftToken()).isEqualTo(TOKEN);
+        assertThat(first.status()).isEqualTo(GiftService.STATUS_CLAIMED);
+        assertThat(first.senderName()).isEqualTo("Nguyen An");
+        assertThat(first.productSlug()).isEqualTo("ao-tweed");
+        assertThat(first.productTitle()).isEqualTo("Áo tweed");
+        assertThat(first.recipientName()).isEqualTo("Tran Binh");
+        assertThat(first.selectedColor()).isEqualTo("Kem");
+        assertThat(first.selectedSize()).isEqualTo("M");
+        assertThat(first.createdAt()).isEqualTo(CREATED_AT);
+        assertThat(first.claimedAt()).isEqualTo(CLAIMED_AT);
+
+        AdminGiftSummaryResponse second = result.get(1);
+        assertThat(second.selectedColor()).isNull();
+        assertThat(second.selectedSize()).isNull();
+        assertThat(second.claimedAt()).isNull();
+
+        verify(productRepository).findByIdIn(List.of(PRODUCT_ID));
+        verify(productVariantRepository).findByIdIn(List.of(11L));
+    }
+
+    @Test
+    void listAdminGifts_withStatusFilter_usesFilteredQuery() {
+        when(giftOrderRepository.findTop100ByStatusOrderByCreatedAtDescIdDesc(GiftService.STATUS_PENDING_CLAIM))
+                .thenReturn(List.of());
+
+        List<AdminGiftSummaryResponse> result = service.listAdminGifts(" PENDING_CLAIM ");
+
+        assertThat(result).isEmpty();
+        verifyNoInteractions(productRepository, productVariantRepository);
     }
 }

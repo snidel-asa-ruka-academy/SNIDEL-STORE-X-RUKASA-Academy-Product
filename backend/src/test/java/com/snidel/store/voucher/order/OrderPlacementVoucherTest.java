@@ -14,6 +14,7 @@ import com.snidel.store.order.dto.request.PlaceOrderRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.dto.response.PlaceOrderResponse;
 import com.snidel.store.order.entity.Order;
+import com.snidel.store.order.service.ShippingFeeCalculator;
 import com.snidel.store.order.repository.OrderItemRepository;
 import com.snidel.store.order.repository.OrderRepository;
 import com.snidel.store.payment.api.PaymentApi;
@@ -90,7 +91,8 @@ class OrderPlacementVoucherTest {
                 eventPublisher,
                 transactionTemplate,
                 Clock.systemUTC(),
-                voucherApi
+                voucherApi,
+                new ShippingFeeCalculator()
         );
         lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
@@ -158,9 +160,9 @@ class OrderPlacementVoucherTest {
         when(catalogApi.findVariantSnapshots(anyCollection())).thenReturn(Map.of(
                 10L, variant(10L, new BigDecimal("1500000"))));
         when(voucherApi.applyAndConsumeForOrder(
-                "FREESHIP", new BigDecimal("1500000"), new BigDecimal("30000"), null, "guest@snidel.vn"))
+                "FREESHIP", new BigDecimal("1500000"), new BigDecimal("35000"), null, "guest@snidel.vn"))
                 .thenReturn(new AppliedVoucher("FREESHIP", DiscountType.FREESHIP,
-                        BigDecimal.ZERO, new BigDecimal("30000")));
+                        BigDecimal.ZERO, new BigDecimal("35000")));
         when(paymentApi.initiatePayment(eq(99L), any(), eq(PaymentMethod.COD), eq(new BigDecimal("1500000"))))
                 .thenReturn(new PaymentSessionResponse(PaymentMethod.COD, false, null, null));
 
@@ -191,7 +193,7 @@ class OrderPlacementVoucherTest {
         when(catalogApi.findVariantSnapshots(anyCollection())).thenReturn(Map.of(
                 10L, variant(10L, new BigDecimal("1000000"))));
         when(voucherApi.applyAndConsumeForOrder(
-                "EXPIRED", new BigDecimal("1000000"), new BigDecimal("30000"), 1L, null))
+                "EXPIRED", new BigDecimal("1000000"), new BigDecimal("35000"), 1L, null))
                 .thenThrow(new BadRequestException("VOUCHER_INVALID", "Mã giảm giá đã hết hạn.", "voucherCode"));
 
         assertThatThrownBy(() -> placementService.placeOrder(
@@ -213,7 +215,7 @@ class OrderPlacementVoucherTest {
                 .thenReturn(Optional.of(new AddressSnapshot(5L, "Anh", "0909123456", "72 Le Thanh Ton, Q1")));
         when(catalogApi.findVariantSnapshots(anyCollection())).thenReturn(Map.of(
                 10L, variant(10L, new BigDecimal("1000000"))));
-        when(paymentApi.initiatePayment(eq(99L), any(), eq(PaymentMethod.COD), eq(new BigDecimal("1030000"))))
+        when(paymentApi.initiatePayment(eq(99L), any(), eq(PaymentMethod.COD), eq(new BigDecimal("1035000"))))
                 .thenReturn(new PaymentSessionResponse(PaymentMethod.COD, false, null, null));
 
         PlaceOrderResponse res = placementService.placeOrder(
@@ -229,8 +231,8 @@ class OrderPlacementVoucherTest {
         Order saved = captor.getValue();
         assertThat(saved.getVoucherCode()).isNull();
         assertThat(saved.getDiscountAmount()).isEqualByComparingTo("0");
-        assertThat(saved.getShippingFee()).isEqualByComparingTo("30000");
-        assertThat(saved.getTotalAmount()).isEqualByComparingTo("1030000");
+        assertThat(saved.getShippingFee()).isEqualByComparingTo("35000");
+        assertThat(saved.getTotalAmount()).isEqualByComparingTo("1035000");
     }
 
     @Test

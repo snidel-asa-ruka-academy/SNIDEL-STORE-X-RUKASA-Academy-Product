@@ -7,6 +7,7 @@ import com.snidel.store.order.service.GuestOrderRateLimiter;
 import com.snidel.store.order.service.OrderLifecycleService;
 import com.snidel.store.order.service.OrderPlacementService;
 import com.snidel.store.order.service.OrderQueryService;
+import com.snidel.store.order.service.ShippingFeeCalculator;
 import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.payment.api.PaymentMethod;
 import com.snidel.store.payment.api.PaymentStatus;
@@ -41,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = OrderController.class)
-@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class, ShippingFeeCalculator.class})
 @TestPropertySource(properties = {
         "app.cors.allowed-origins=http://localhost:5173",
         "app.firebase.project-id=snidel-asa-ruka-store",
@@ -250,5 +251,45 @@ class OrderControllerTest {
                         .content("{\"orderCode\":\"SO-2026-100001\",\"contact\":\"wrong@snidel.vn\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    void shippingQuote_withJwt_returnsQuote() throws Exception {
+        mockMvc.perform(get("/api/v1/orders/shipping-quote")
+                        .with(jwt().jwt(j -> j.subject("uid-1")))
+                        .param("subtotal", "1000000")
+                        .param("province", "TP. Hồ Chí Minh")
+                        .param("method", "STANDARD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shippingMethod").value("STANDARD"))
+                .andExpect(jsonPath("$.zone").value("INNER_CITY"))
+                .andExpect(jsonPath("$.shippingFee").value(25000))
+                .andExpect(jsonPath("$.estimatedDays").value("2–3 ngày"));
+    }
+
+    @Test
+    void shippingQuote_withoutToken_returns200() throws Exception {
+        mockMvc.perform(get("/api/v1/orders/shipping-quote")
+                        .param("subtotal", "1000000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shippingMethod").value("STANDARD"))
+                .andExpect(jsonPath("$.zone").value("PROVINCE"))
+                .andExpect(jsonPath("$.shippingFee").value(35000));
+    }
+
+    @Test
+    void shippingQuote_invalidMethodOrNegativeSubtotal_returns400() throws Exception {
+        mockMvc.perform(get("/api/v1/orders/shipping-quote")
+                        .with(jwt().jwt(j -> j.subject("uid-1")))
+                        .param("subtotal", "1000000")
+                        .param("method", "DRONE"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_SHIPPING_METHOD"));
+
+        mockMvc.perform(get("/api/v1/orders/shipping-quote")
+                        .with(jwt().jwt(j -> j.subject("uid-1")))
+                        .param("subtotal", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_SUBTOTAL"));
     }
 }

@@ -13,6 +13,7 @@ import {
   TopBar,
 } from "@/components/ui";
 import { SizeTwinCard } from "@/components/product/SizeTwinCard";
+import { ProductReviewsSection } from "@/components/product/ProductReviewsSection";
 import { useAuthStore } from "@/features/auth";
 import {
   useAddCartItemMutation,
@@ -598,6 +599,8 @@ export default function ProductDetailScreen() {
           {activeVariant && activeVariant.stock <= 0 ? <RestockAlertCard variant={activeVariant} /> : null}
 
           <SizeTwinCard slug={product.slug} />
+
+          <ProductReviewsSection slug={product.slug} />
 
           <View style={styles.quickLinksRow}>
             <Pressable

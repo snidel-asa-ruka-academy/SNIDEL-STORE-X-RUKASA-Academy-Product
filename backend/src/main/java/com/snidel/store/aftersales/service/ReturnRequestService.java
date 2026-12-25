@@ -7,6 +7,7 @@ import com.snidel.store.aftersales.dto.request.UpdateReturnStatusRequest;
 import com.snidel.store.aftersales.dto.response.ReturnRequestResponse;
 import com.snidel.store.aftersales.entity.ReturnRequest;
 import com.snidel.store.aftersales.repository.ReturnRequestRepository;
+import com.snidel.store.catalog.api.CatalogApi;
 import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.entity.ProductVariant;
 import com.snidel.store.catalog.repository.ProductVariantRepository;
@@ -54,6 +55,7 @@ public class ReturnRequestService {
     private final OrderItemRepository orderItemRepository;
     private final ProductVariantRepository productVariantRepository;
     private final IdentityApi identityApi;
+    private final CatalogApi catalogApi;
 
     // ---------------------------------------------------------------------
     // Customer / guest operations
@@ -170,11 +172,95 @@ public class ReturnRequestService {
                 .orElseThrow(() -> new NotFoundException(
                         "RETURN_REQUEST_NOT_FOUND", "Không tìm thấy yêu cầu đổi trả."));
         validateTransition(returnRequest.getStatus(), request.status());
+        ReturnRequestStatus previousStatus = returnRequest.getStatus();
         returnRequest.setStatus(request.status());
         if (request.adminNote() != null) {
             returnRequest.setAdminNote(trimToNull(request.adminNote()));
         }
+        if (previousStatus == ReturnRequestStatus.APPROVED
+                && request.status() == ReturnRequestStatus.COMPLETED) {
+            applyCompletionEffects(returnRequest, request);
+        }
         return toResponse(returnRequestRepository.save(returnRequest));
+    }
+
+    private void applyCompletionEffects(ReturnRequest returnRequest, UpdateReturnStatusRequest request) {
+        String refundReference = trimToNull(request.refundReference());
+        if (refundReference != null) {
+            returnRequest.setAdminNote(appendRefundReference(returnRequest.getAdminNote(), refundReference));
+        }
+        if (returnRequest.getRequestedType() == ReturnRequestType.EXCHANGE_SIZE) {
+            completeExchangeSize(returnRequest, request);
+        } else if (returnRequest.getRequestedType() == ReturnRequestType.RETURN_REFUND
+                || returnRequest.getRequestedType() == ReturnRequestType.DEFECT_REPORT) {
+            completeRestock(returnRequest, request);
+        }
+    }
+
+    private void completeRestock(ReturnRequest returnRequest, UpdateReturnStatusRequest request) {
+        if (Boolean.FALSE.equals(request.restockReturnedItem())) {
+            return;
+        }
+        OrderItem item = resolveOrderItem(returnRequest);
+        if (item == null || item.getVariantId() == null) {
+            return;
+        }
+        catalogApi.increaseStock(item.getVariantId(), 1);
+    }
+
+    private void completeExchangeSize(ReturnRequest returnRequest, UpdateReturnStatusRequest request) {
+        if (Boolean.FALSE.equals(request.processExchangeSwap())) {
+            return;
+        }
+        String requestedSize = trimToNull(returnRequest.getRequestedSize());
+        if (requestedSize == null) {
+            return;
+        }
+        OrderItem item = resolveOrderItem(returnRequest);
+        if (item == null || item.getProductId() == null) {
+            return;
+        }
+        ProductVariant targetVariant = productVariantRepository
+                .findByProductIdAndStatusOrderByIdAsc(item.getProductId(), CatalogStatus.ACTIVE)
+                .stream()
+                .filter(variant -> variant.getSize() != null
+                        && variant.getSize().trim().equalsIgnoreCase(requestedSize))
+                .filter(variant -> variant.getStock() >= 1)
+                .findFirst()
+                .orElseThrow(() -> new ConflictException(
+                        "EXCHANGE_SIZE_OUT_OF_STOCK", "Size muốn đổi hiện không đủ tồn kho."));
+        catalogApi.decreaseStockOrThrow(targetVariant.getId(), 1);
+        if (!Boolean.FALSE.equals(request.restockReturnedItem()) && item.getVariantId() != null) {
+            catalogApi.increaseStock(item.getVariantId(), 1);
+        }
+    }
+
+    private OrderItem resolveOrderItem(ReturnRequest returnRequest) {
+        if (returnRequest.getOrderItemId() == null) {
+            return null;
+        }
+        return orderItemRepository.findById(returnRequest.getOrderItemId()).orElse(null);
+    }
+
+    private static String appendRefundReference(String existingNote, String refundReference) {
+        String suffix = "Mã hoàn tiền: " + refundReference;
+        String base = trimToNull(existingNote);
+        String combined;
+        if (base == null) {
+            combined = suffix;
+        } else {
+            String separator = " | ";
+            int maxBaseLength = 500 - separator.length() - suffix.length();
+            if (maxBaseLength > 0) {
+                String trimmedBase = base.length() > maxBaseLength
+                        ? base.substring(0, maxBaseLength)
+                        : base;
+                combined = trimmedBase + separator + suffix;
+            } else {
+                combined = suffix;
+            }
+        }
+        return combined.length() > 500 ? combined.substring(0, 500) : combined;
     }
 
     // ---------------------------------------------------------------------

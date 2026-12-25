@@ -3,6 +3,7 @@ package com.snidel.store.catalog.service;
 import com.snidel.store.catalog.api.CatalogApi;
 import com.snidel.store.catalog.api.VariantSnapshot;
 import com.snidel.store.catalog.domain.CatalogStatus;
+import com.snidel.store.catalog.domain.StockMovementReason;
 import com.snidel.store.catalog.domain.EditLabel;
 import com.snidel.store.catalog.dto.request.AddProductImageRequest;
 import com.snidel.store.catalog.dto.request.UpdateProductImageRequest;
@@ -237,6 +238,44 @@ public class CatalogService implements CatalogApi {
             return;
         }
         variantRepository.increaseStock(variantId, quantity);
+    }
+
+    @Override
+    @Transactional
+    public void decreaseStockOrThrow(
+            Long variantId,
+            int quantity,
+            StockMovementReason reason,
+            String referenceCode,
+            String actorType,
+            Long actorUserId,
+            String note
+    ) {
+        int beforeStock = variantRepository.findById(variantId)
+                .orElseThrow(() -> new NotFoundException("VARIANT_NOT_FOUND", "Không tìm thấy biến thể sản phẩm."))
+                .getStock();
+        decreaseStockOrThrow(variantId, quantity);
+        stockMovementService.recordMovement(
+                variantId, beforeStock, beforeStock - quantity, reason, referenceCode, actorType, actorUserId, note);
+    }
+
+    @Override
+    @Transactional
+    public void increaseStock(
+            Long variantId,
+            int quantity,
+            StockMovementReason reason,
+            String referenceCode,
+            String actorType,
+            Long actorUserId,
+            String note
+    ) {
+        int beforeStock = variantRepository.findById(variantId)
+                .orElseThrow(() -> new NotFoundException("VARIANT_NOT_FOUND", "Không tìm thấy biến thể sản phẩm."))
+                .getStock();
+        increaseStock(variantId, quantity);
+        stockMovementService.recordMovement(
+                variantId, beforeStock, beforeStock + quantity, reason, referenceCode, actorType, actorUserId, note);
     }
 
     @Override

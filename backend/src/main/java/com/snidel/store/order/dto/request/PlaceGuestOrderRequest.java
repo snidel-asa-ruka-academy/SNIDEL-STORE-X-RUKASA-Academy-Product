@@ -42,7 +42,13 @@ public record PlaceGuestOrderRequest(
         List<@Valid GuestOrderItemInput> items,
 
         @Size(max = 50, message = "Mã giảm giá tối đa 50 ký tự.")
-        String voucherCode
+        String voucherCode,
+
+        @Size(max = 20, message = "Phương thức vận chuyển tối đa 20 ký tự.")
+        String shippingMethod,
+
+        @Size(max = 100, message = "Tỉnh/thành giao hàng tối đa 100 ký tự.")
+        String shippingProvince
 ) {
     public PlaceGuestOrderRequest(
             String guestEmail,
@@ -55,6 +61,21 @@ public record PlaceGuestOrderRequest(
             List<GuestOrderItemInput> items
     ) {
         this(guestEmail, guestPhone, recipientName, recipientPhone, shippingAddress,
-                paymentMethod, note, items, null);
+                paymentMethod, note, items, null, null, null);
+    }
+
+    public PlaceGuestOrderRequest(
+            String guestEmail,
+            String guestPhone,
+            String recipientName,
+            String recipientPhone,
+            String shippingAddress,
+            PaymentMethod paymentMethod,
+            String note,
+            List<GuestOrderItemInput> items,
+            String voucherCode
+    ) {
+        this(guestEmail, guestPhone, recipientName, recipientPhone, shippingAddress,
+                paymentMethod, note, items, voucherCode, null, null);
     }
 }

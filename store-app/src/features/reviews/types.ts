@@ -24,6 +24,42 @@ export interface HemGuide {
   relativePositionPct: number;
 }
 
+export interface ProductReview {
+  id: number;
+  reviewerName: string;
+  rating: number;
+  fitFeedback: FitFeedback;
+  purchasedSize: string | null;
+  heightCm: number | null;
+  weightKg: number | null;
+  comment: string;
+  verifiedPurchase: boolean;
+  createdAt: string;
+}
+
+export interface ProductReviewsSummary {
+  averageRating: number;
+  totalCount: number;
+  ratingCounts: Record<string, number>;
+  fitCounts: Record<FitFeedback, number>;
+  reviews: ProductReview[];
+}
+
+export interface ReviewEligibilityResponse {
+  eligible: boolean;
+  alreadyReviewed: boolean;
+  purchasedSize: string | null;
+  reason: string | null;
+}
+
+export interface SubmitReviewPayload {
+  rating: number;
+  fitFeedback: FitFeedback;
+  heightCm?: number | null;
+  weightKg?: number | null;
+  comment: string;
+}
+
 export interface SizeTwinResponse {
   productSlug: string;
   heightCm: number;

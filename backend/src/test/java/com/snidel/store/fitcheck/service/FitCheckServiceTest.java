@@ -7,6 +7,7 @@ import com.snidel.store.catalog.repository.ProductImageRepository;
 import com.snidel.store.catalog.repository.ProductRepository;
 import com.snidel.store.fitcheck.dto.request.CastFitCheckVoteRequest;
 import com.snidel.store.fitcheck.dto.request.CreateFitCheckRoomRequest;
+import com.snidel.store.fitcheck.dto.response.AdminFitCheckRoomResponse;
 import com.snidel.store.fitcheck.dto.response.FitCheckRoomResponse;
 import com.snidel.store.fitcheck.entity.FitCheckRoom;
 import com.snidel.store.fitcheck.repository.FitCheckRoomRepository;
@@ -214,5 +215,40 @@ class FitCheckServiceTest {
                 .hasFieldOrPropertyWithValue("code", "FIT_CHECK_ROOM_NOT_FOUND");
 
         verifyNoInteractions(voteRepository, productRepository, productImageRepository);
+    }
+
+    @Test
+    void listAdminRooms_usesGroupedVoteCountAndParsesItemCount() {
+        FitCheckRoom first = room("FC-ABC234", List.of("ao-tweed", "quan-jean"));
+        FitCheckRoom second = room("FC-DEF567", List.of("ao-tweed"));
+        second.setId(51L);
+        when(roomRepository.findTop100ByOrderByCreatedAtDescIdDesc()).thenReturn(List.of(first, second));
+        when(voteRepository.countGroupedByRoomId(List.of(50L, 51L)))
+                .thenReturn(List.<Object[]>of(new Object[]{50L, 3L}));
+
+        List<AdminFitCheckRoomResponse> result = service.listAdminRooms();
+
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).roomCode()).isEqualTo("FC-ABC234");
+        assertThat(result.get(0).title()).isEqualTo("Chốt đồ cuối tuần");
+        assertThat(result.get(0).creatorName()).isEqualTo("Nguyen An");
+        assertThat(result.get(0).itemCount()).isEqualTo(2);
+        assertThat(result.get(0).voteCount()).isEqualTo(3L);
+        assertThat(result.get(0).createdAt()).isEqualTo(CREATED_AT);
+        assertThat(result.get(1).itemCount()).isEqualTo(1);
+        assertThat(result.get(1).voteCount()).isZero();
+
+        verify(voteRepository).countGroupedByRoomId(List.of(50L, 51L));
+        verifyNoInteractions(productRepository, productImageRepository);
+    }
+
+    @Test
+    void listAdminRooms_empty_returnsEmptyWithoutVoteLookup() {
+        when(roomRepository.findTop100ByOrderByCreatedAtDescIdDesc()).thenReturn(List.of());
+
+        List<AdminFitCheckRoomResponse> result = service.listAdminRooms();
+
+        assertThat(result).isEmpty();
+        verifyNoInteractions(voteRepository);
     }
 }

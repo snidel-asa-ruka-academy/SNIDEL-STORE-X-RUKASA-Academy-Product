@@ -25,7 +25,7 @@ class GeminiTryOnClientTest {
                 properties,
                 RestClient.builder(),
                 JsonMapper.builder().build(),
-                "gemini-2.5-flash-image"
+                "gemini-nano-banana-2.1"
         );
     }
 
@@ -43,7 +43,7 @@ class GeminiTryOnClientTest {
     void buildUrl_usesImageModelAndTrimsTrailingSlash() {
         GeminiTryOnClient client = clientWithKey("test-key");
         assertThat(client.isConfigured()).isTrue();
-        assertThat(client.buildUrl()).isEqualTo("https://example.com/v1/models/gemini-2.5-flash-image:generateContent");
+        assertThat(client.buildUrl()).isEqualTo("https://example.com/v1/models/gemini-nano-banana-2.1:generateContent");
     }
 
     @Test

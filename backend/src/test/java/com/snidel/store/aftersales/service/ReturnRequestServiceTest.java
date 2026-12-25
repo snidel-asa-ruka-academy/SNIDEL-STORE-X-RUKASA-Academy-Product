@@ -7,6 +7,7 @@ import com.snidel.store.aftersales.dto.request.UpdateReturnStatusRequest;
 import com.snidel.store.aftersales.dto.response.ReturnRequestResponse;
 import com.snidel.store.aftersales.entity.ReturnRequest;
 import com.snidel.store.aftersales.repository.ReturnRequestRepository;
+import com.snidel.store.catalog.api.CatalogApi;
 import com.snidel.store.catalog.domain.CatalogStatus;
 import com.snidel.store.catalog.entity.ProductVariant;
 import com.snidel.store.catalog.repository.ProductVariantRepository;
@@ -21,6 +22,7 @@ import com.snidel.store.shared.exception.ConflictException;
 import com.snidel.store.shared.exception.NotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -32,6 +34,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,6 +56,8 @@ class ReturnRequestServiceTest {
     private ProductVariantRepository productVariantRepository;
     @Mock
     private IdentityApi identityApi;
+    @Mock
+    private CatalogApi catalogApi;
 
     @InjectMocks
     private ReturnRequestService service;
@@ -125,6 +131,34 @@ class ReturnRequestServiceTest {
                 .stock(stock)
                 .status(CatalogStatus.ACTIVE)
                 .build();
+    }
+
+    private static ProductVariant variantWithId(long id, long productId, String size, int stock) {
+        ProductVariant variant = variant(productId, size, stock);
+        variant.setId(id);
+        return variant;
+    }
+
+    private static ReturnRequest completionEntity(
+            ReturnRequestType type,
+            String requestedSize,
+            Long orderItemId,
+            String adminNote
+    ) {
+        ReturnRequest entity = ReturnRequest.builder()
+                .orderId(100L)
+                .orderCode(ORDER_CODE)
+                .orderItemId(orderItemId)
+                .productName("Áo tweed greige")
+                .currentSize("M")
+                .requestedType(type)
+                .requestedSize(requestedSize)
+                .reason("Lý do đổi trả")
+                .status(ReturnRequestStatus.APPROVED)
+                .adminNote(adminNote)
+                .build();
+        entity.setId(500L);
+        return entity;
     }
 
     private static ReturnRequest savedEntity(ReturnRequestStatus status) {
@@ -457,6 +491,125 @@ class ReturnRequestServiceTest {
                 500L, new UpdateReturnStatusRequest(ReturnRequestStatus.COMPLETED, null));
 
         assertThat(res.status()).isEqualTo(ReturnRequestStatus.COMPLETED);
+    }
+
+    @Test
+    void updateStatus_returnRefundCompleted_restockTrue_increasesStock() {
+        ReturnRequest entity = completionEntity(ReturnRequestType.RETURN_REFUND, null, 5L, null);
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(orderItemRepository.findById(5L)).thenReturn(Optional.of(item(5L, 100L)));
+        when(returnRequestRepository.save(entity)).thenReturn(entity);
+
+        ReturnRequestResponse res = service.updateStatus(
+                500L, new UpdateReturnStatusRequest(ReturnRequestStatus.COMPLETED, null, true, null, null));
+
+        assertThat(res.status()).isEqualTo(ReturnRequestStatus.COMPLETED);
+        verify(catalogApi).increaseStock(101L, 1);
+        verify(catalogApi, never()).decreaseStockOrThrow(any(), anyInt());
+    }
+
+    @Test
+    void updateStatus_returnRefundCompleted_restockFalse_skipsStockChange() {
+        ReturnRequest entity = completionEntity(ReturnRequestType.RETURN_REFUND, null, 5L, null);
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(returnRequestRepository.save(entity)).thenReturn(entity);
+
+        ReturnRequestResponse res = service.updateStatus(
+                500L, new UpdateReturnStatusRequest(ReturnRequestStatus.COMPLETED, null, false, null, null));
+
+        assertThat(res.status()).isEqualTo(ReturnRequestStatus.COMPLETED);
+        verifyNoInteractions(catalogApi);
+    }
+
+    @Test
+    void updateStatus_defectReportCompleted_defaultRestock_increasesStock() {
+        ReturnRequest entity = completionEntity(ReturnRequestType.DEFECT_REPORT, null, 5L, null);
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(orderItemRepository.findById(5L)).thenReturn(Optional.of(item(5L, 100L)));
+        when(returnRequestRepository.save(entity)).thenReturn(entity);
+
+        service.updateStatus(500L, new UpdateReturnStatusRequest(ReturnRequestStatus.COMPLETED, null));
+
+        verify(catalogApi).increaseStock(101L, 1);
+    }
+
+    @Test
+    void updateStatus_exchangeSizeCompleted_swapsStock() {
+        ReturnRequest entity = completionEntity(ReturnRequestType.EXCHANGE_SIZE, " l ", 5L, null);
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(orderItemRepository.findById(5L)).thenReturn(Optional.of(item(5L, 100L)));
+        when(productVariantRepository.findByProductIdAndStatusOrderByIdAsc(11L, CatalogStatus.ACTIVE))
+                .thenReturn(List.of(
+                        variantWithId(101L, 11L, "M", 3),
+                        variantWithId(202L, 11L, "L", 2)));
+        when(returnRequestRepository.save(entity)).thenReturn(entity);
+
+        ReturnRequestResponse res = service.updateStatus(
+                500L, new UpdateReturnStatusRequest(ReturnRequestStatus.COMPLETED, null, null, true, null));
+
+        assertThat(res.status()).isEqualTo(ReturnRequestStatus.COMPLETED);
+        InOrder order = inOrder(catalogApi);
+        order.verify(catalogApi).decreaseStockOrThrow(202L, 1);
+        order.verify(catalogApi).increaseStock(101L, 1);
+    }
+
+    @Test
+    void updateStatus_exchangeSizeCompleted_targetOutOfStock_throwsConflict() {
+        ReturnRequest entity = completionEntity(ReturnRequestType.EXCHANGE_SIZE, "L", 5L, null);
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(orderItemRepository.findById(5L)).thenReturn(Optional.of(item(5L, 100L)));
+        when(productVariantRepository.findByProductIdAndStatusOrderByIdAsc(11L, CatalogStatus.ACTIVE))
+                .thenReturn(List.of(variantWithId(202L, 11L, "L", 0)));
+
+        assertThatThrownBy(() -> service.updateStatus(
+                500L, new UpdateReturnStatusRequest(ReturnRequestStatus.COMPLETED, null, null, true, null)))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("không đủ tồn kho")
+                .extracting("code")
+                .isEqualTo("EXCHANGE_SIZE_OUT_OF_STOCK");
+        verifyNoInteractions(catalogApi);
+        verify(returnRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void updateStatus_exchangeSizeCompleted_processExchangeSwapFalse_skipsSwap() {
+        ReturnRequest entity = completionEntity(ReturnRequestType.EXCHANGE_SIZE, "L", 5L, null);
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(returnRequestRepository.save(entity)).thenReturn(entity);
+
+        ReturnRequestResponse res = service.updateStatus(
+                500L, new UpdateReturnStatusRequest(ReturnRequestStatus.COMPLETED, null, null, false, null));
+
+        assertThat(res.status()).isEqualTo(ReturnRequestStatus.COMPLETED);
+        verifyNoInteractions(catalogApi);
+    }
+
+    @Test
+    void updateStatus_completedWithRefundReference_appendsToAdminNote() {
+        ReturnRequest entity = completionEntity(ReturnRequestType.RETURN_REFUND, null, null, "Đã hoàn tiền");
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(returnRequestRepository.save(entity)).thenReturn(entity);
+
+        ReturnRequestResponse res = service.updateStatus(
+                500L, new UpdateReturnStatusRequest(
+                        ReturnRequestStatus.COMPLETED, null, null, null, "  REF-123  "));
+
+        assertThat(res.adminNote()).isEqualTo("Đã hoàn tiền | Mã hoàn tiền: REF-123");
+    }
+
+    @Test
+    void updateStatus_completedWithRefundReference_capsAdminNoteAt500Chars() {
+        String longNote = "a".repeat(495);
+        ReturnRequest entity = completionEntity(ReturnRequestType.RETURN_REFUND, null, null, longNote);
+        when(returnRequestRepository.findById(500L)).thenReturn(Optional.of(entity));
+        when(returnRequestRepository.save(entity)).thenReturn(entity);
+
+        ReturnRequestResponse res = service.updateStatus(
+                500L, new UpdateReturnStatusRequest(
+                        ReturnRequestStatus.COMPLETED, null, null, null, "REF-999"));
+
+        assertThat(res.adminNote()).hasSize(500);
+        assertThat(res.adminNote()).contains("Mã hoàn tiền: REF-999");
     }
 
     @Test

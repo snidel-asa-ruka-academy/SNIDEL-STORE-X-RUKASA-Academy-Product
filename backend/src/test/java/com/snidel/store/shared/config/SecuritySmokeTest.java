@@ -74,6 +74,11 @@ class SecuritySmokeTest {
             return "admin-lookbooks";
         }
 
+        @GetMapping("/api/v1/orders/shipping-quote")
+        String shippingQuote() {
+            return "quote-ok";
+        }
+
         @PostMapping({
                 "/api/v1/orders/guest/payment-status",
                 "/api/v1/orders/guest/cancel",
@@ -149,6 +154,15 @@ class SecuritySmokeTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
+    void shippingQuote_withoutToken_returns200() throws Exception {
+        mockMvc.perform(get("/api/v1/orders/shipping-quote")
+                        .param("subtotal", "5000000")
+                        .param("province", "HCM"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("quote-ok"));
     }
 
     @Test

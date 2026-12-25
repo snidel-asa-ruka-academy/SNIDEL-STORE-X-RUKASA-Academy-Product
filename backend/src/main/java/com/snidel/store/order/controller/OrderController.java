@@ -1,6 +1,7 @@
 package com.snidel.store.order.controller;
 
 import com.snidel.store.order.domain.OrderStatus;
+import com.snidel.store.order.domain.ShippingMethod;
 import com.snidel.store.order.dto.request.CancelOrderRequest;
 import com.snidel.store.order.dto.request.GuestCancelOrderRequest;
 import com.snidel.store.order.dto.request.GuestOrderLookupRequest;
@@ -10,13 +11,18 @@ import com.snidel.store.order.dto.request.UpdateShippingAddressRequest;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
 import com.snidel.store.order.dto.response.OrderSummaryResponse;
 import com.snidel.store.order.dto.response.PlaceOrderResponse;
+import com.snidel.store.order.dto.response.ShippingQuoteResponse;
 import com.snidel.store.order.service.GuestOrderRateLimiter;
+import com.snidel.store.order.service.ShippingFeeCalculator;
 import com.snidel.store.order.service.OrderLifecycleService;
 import com.snidel.store.order.service.OrderPlacementService;
 import com.snidel.store.order.service.OrderQueryService;
 import com.snidel.store.payment.api.PaymentSessionResponse;
 import com.snidel.store.payment.dto.response.PaymentStatusResponse;
 import com.snidel.store.shared.dto.PageResponse;
+import com.snidel.store.shared.exception.BadRequestException;
+
+import java.math.BigDecimal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +49,7 @@ public class OrderController {
     private final OrderQueryService orderQueryService;
     private final OrderLifecycleService orderLifecycleService;
     private final GuestOrderRateLimiter guestOrderRateLimiter;
+    private final ShippingFeeCalculator shippingFeeCalculator;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -143,6 +150,18 @@ public class OrderController {
             @PathVariable String orderCode
     ) {
         return orderLifecycleService.retryPayment(jwt.getSubject(), orderCode);
+    }
+
+    @GetMapping("/shipping-quote")
+    public ShippingQuoteResponse shippingQuote(
+            @RequestParam BigDecimal subtotal,
+            @RequestParam(required = false) String province,
+            @RequestParam(required = false, defaultValue = "STANDARD") String method
+    ) {
+        if (subtotal.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BadRequestException("INVALID_SUBTOTAL", "Giá trị đơn hàng không được âm.", "subtotal");
+        }
+        return shippingFeeCalculator.quote(subtotal, province, ShippingMethod.fromNullable(method));
     }
 
     private static String clientIp(HttpServletRequest request) {

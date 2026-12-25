@@ -1,6 +1,7 @@
 package com.snidel.store.order.service;
 
 import com.snidel.store.catalog.api.CatalogApi;
+import com.snidel.store.catalog.domain.StockMovementReason;
 import com.snidel.store.order.domain.ActorType;
 import com.snidel.store.order.domain.OrderStatus;
 import com.snidel.store.order.dto.response.OrderDetailResponse;
@@ -128,10 +129,22 @@ class OrderSupport {
     }
 
     void restockOrderItems(Long orderId) {
+        restockOrderItems(orderId, StockMovementReason.ORDER_CANCELLED, null, "SYSTEM", null, null);
+    }
+
+    void restockOrderItems(
+            Long orderId,
+            StockMovementReason reason,
+            String referenceCode,
+            String actorType,
+            Long actorUserId,
+            String note
+    ) {
         List<OrderItem> items = new ArrayList<>(orderItemRepository.findByOrderIdOrderByIdAsc(orderId));
         items.sort(Comparator.comparing(OrderItem::getVariantId));
         for (OrderItem item : items) {
-            catalogApi.increaseStock(item.getVariantId(), item.getQuantity());
+            catalogApi.increaseStock(
+                    item.getVariantId(), item.getQuantity(), reason, referenceCode, actorType, actorUserId, note);
         }
     }
 
