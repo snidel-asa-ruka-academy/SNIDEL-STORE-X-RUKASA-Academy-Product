@@ -60,6 +60,9 @@ export function resolveProductImageSource(
   if (imageUrl && !isDevSeedPlaceholderUrl(imageUrl)) {
     return { uri: imageUrl };
   }
+  if (!__DEV__) {
+    return undefined;
+  }
   const inferred = inferLocalSlug(slugOrName, imageUrl);
   return LOCAL_PRODUCT_GALLERY[inferred]?.[0];
 }
@@ -84,6 +87,9 @@ export function resolveProductGallery(
     }));
   }
 
+  if (!__DEV__) {
+    return [];
+  }
   const local = LOCAL_PRODUCT_GALLERY[slug];
   if (!local) {
     return [];
