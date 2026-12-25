@@ -13,6 +13,8 @@ public interface WishlistItemRepository extends JpaRepository<WishlistItem, Long
 
     Optional<WishlistItem> findByUserIdAndProductId(Long userId, Long productId);
 
+    long countByProductId(Long productId);
+
     @Query("""
             SELECT w.productId, COUNT(w)
             FROM WishlistItem w

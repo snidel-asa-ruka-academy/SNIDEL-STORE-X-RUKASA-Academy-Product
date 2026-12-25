@@ -19,6 +19,8 @@ public interface RestockSubscriptionRepository extends JpaRepository<RestockSubs
 
     List<RestockSubscription> findByVariantIdAndStatus(Long variantId, RestockStatus status);
 
+    long countByProductIdAndStatus(Long productId, RestockStatus status);
+
     @Query("""
             SELECT r.variantId, COUNT(r)
             FROM RestockSubscription r

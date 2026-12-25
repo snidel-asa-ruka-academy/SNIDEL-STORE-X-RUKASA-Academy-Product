@@ -137,7 +137,8 @@ public class SecurityConfig {
                                 "/api/v1/voice/stylist",
                                 "/api/v1/voice/voice-tts",
                                 "/api/v1/voice/chat-tts",
-                                "/api/v1/voice/image-stylist"
+                                "/api/v1/voice/image-stylist",
+                                "/api/v1/try-on"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/staff/auth/change-password").hasAnyRole("STAFF", "ADMIN")
                         .requestMatchers("/api/v1/admin/users/**").hasRole("ADMIN")
